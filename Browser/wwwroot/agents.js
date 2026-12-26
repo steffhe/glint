@@ -96,6 +96,12 @@ export class Agents {
     return problem;
   }
 
+  // Resolves to a problem in words, if any.
+  async check() {
+    const problem = await this.load(this.store.getItem('glint-passcode'));
+    return problem && (problems[problem] ?? 'Couldn’t reach the voice server.');
+  }
+
   // Puts a finished session away, on every device.
   async clear({ id }) {
     this.sessions = this.sessions.filter(each => each.id !== id);

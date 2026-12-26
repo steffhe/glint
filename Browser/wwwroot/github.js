@@ -23,6 +23,7 @@ export class GitHub {
   glanced = false;  // A key shows some of it.
   watched = false;  // Glint tells you when a build fails.
   data = null;
+  trouble = '';  // What went wrong last time, in words.
   askAt = 0;
 
   constructor(root, dialog, stage, { server, enabled, onNote }) {
@@ -82,6 +83,7 @@ export class GitHub {
       problem = 'server';
     }
     this.asking = false;
+    this.trouble = problem ? problems[problem] ?? problems.server : '';
     this.askAt = Date.now() + (this.data?.builds.some(({ state }) => state === 'running') ? 60000 : 120000);
     if (!problem) {
       localStorage.setItem('glint-passcode', passcode);
@@ -94,7 +96,7 @@ export class GitHub {
     this.draw();
     if (fresh && this.data) grow(this.root.querySelectorAll('.panel:not([inert]) > *'));
     // What Glint does out of sight doesn't disturb you.
-    if (this.shown || this.glanced) this.onNote(problem && (problems[problem] ?? problems.server));
+    if (this.shown || this.glanced) this.onNote(this.trouble || undefined);
     return problem;
   }
 

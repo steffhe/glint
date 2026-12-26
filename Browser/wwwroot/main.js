@@ -10,6 +10,7 @@ import { Player } from './player.js';
 import { Keypad } from './keypad.js';
 import { kinds, layouts } from './keys.js';
 import { Pages } from './pages.js';
+import { Settings, connections } from './settings.js';
 import { Focus } from './focus.js';
 import { GitHub } from './github.js';
 import { YouTube } from './youtube.js';
@@ -833,7 +834,7 @@ const clockPage = 1, todayPage = 2, pad = 3, music = 4, video = 5, keys = 6, cod
 
 // What a conversation and the list of pages call them.
 const views = { face: 0, clock: clockPage, today: todayPage, notes: pad, music, youtube: video, shortcuts: keys, github: code, memory: mind, chess: table };
-let pages;
+let pages, settings;
 
 // The pages you chose, and the open one even if you have hidden it.
 function arrange() {
@@ -1128,6 +1129,7 @@ function connect() {
     },
     onProblem: problem => {
       showHey(false);
+      settings.tell('hey', problem);
       say(problem, problem);
       noted = true;
     },
@@ -1195,6 +1197,7 @@ function connect() {
   pages = new Pages($('arrange'), Object.fromEntries(Object.entries(views).slice(1).map(([name, page]) => [name, dots[page].getAttribute('aria-label')])), { onChange: arrange });
   arrange();
   $('sort').onclick = () => pages.ask();
+  $('setup').onclick = () => settings.ask();
   player = new Player($('player'), $('music'), $('stage'), {
     app: document.querySelector('meta[name=glint-spotify]').content, server: voiceServer,
     // Music and Glint's voice must not play at the same time.
@@ -1260,7 +1263,20 @@ function connect() {
     noted = true;
     if (alertsOn()) push.offer();
   };
-  push = new Push($('push'), { server: voiceServer, onNote: note, onReady: message => { say(message); noted = true; } });
+  push = new Push($('push'), { server: voiceServer, onNote: problem => { note(problem); settings.tell('push', problem); }, onReady: message => { say(message); noted = true; settings.fill(); } });
+  const pressed = id => ({ on: () => $(id).getAttribute('aria-pressed') === 'true', set: () => $(id).click() });
+  settings = new Settings($('settings'), {
+    server: voiceServer, push, links: connections({ player, calendar, github, youtube, agents }),
+    dialogs: [...document.querySelectorAll('dialog')].filter(({ id }) => id !== 'settings'),
+    switches: {
+      alerts: { on: alertsOn, set: on => { showAlerts(on); if (on) timer.prepare(); } },
+      hey: pressed('hey'), subtitles: pressed('subtitles'), aloud: pressed('aloud'), moving: pressed('motion')
+    },
+    before: () => Promise.allSettled([push.stop(), memory.save()]),
+    // What the old one was refused is worth asking for again.
+    after: () => calendar.events.asked = github.askAt = 0
+  });
+  $('settings').querySelector('[data-voice]').hidden = !voiceServer;
   for (const kind of ['pointerdown', 'keydown']) document.addEventListener(kind, () => touched = performance.now(), true);
   sync = new Sync({
     server: voiceServer, prefer: livelier,
@@ -1439,7 +1455,8 @@ function connect() {
     else if (key === 'd') $('demo').click();
     else if (key === 'c') $('chase').click();
     else if (key === 'm') $('motion').click();
-    else if (key === 'p') $('sort').click();
+    else if (key === 'p') pages.ask();
+    else if (key === ',') settings.ask();
     else if (key === 't') $('talk').click();
     else if (key === 'v') $('mic').click();
     else if (key === 'h') $('hey').click();

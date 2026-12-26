@@ -21,9 +21,20 @@ The face, clock, timer, keypad, chess, reminders, notes, weather and departures 
 
 ## Browser controls
 
-Tap the face to celebrate or wake Glint, or [stroke it](#touch). Drag to guide the eyes, and swipe sideways for [widgets](#widgets). Tap the [star](#the-star) at the bottom to choose one of ten faces, play the demo, try **Chase**, [choose your pages](#your-pages), or switch the microphone or the motion on and off. **Face only** hides the controls and fills the window, and **Full screen** fills the whole screen where the browser supports it. On a phone they are the two icons at the top right. The W and F keys do the same. The number keys 1 to 9 and 0 choose the faces. Tap to reveal the exit button, double-tap or press Escape to return. Motion starts off when your device requests reduced motion.
+Tap the face to celebrate or wake Glint, or [stroke it](#touch). Drag to guide the eyes, and swipe sideways for [widgets](#widgets). Tap the [star](#the-star) at the bottom to choose one of ten faces, play the demo, try **Chase**, open the [settings](#settings), or switch the microphone or the motion on and off. **Face only** hides the controls and fills the window, and **Full screen** fills the whole screen where the browser supports it. On a phone they are the two icons at the top right. The W and F keys do the same. The number keys 1 to 9 and 0 choose the faces. Tap to reveal the exit button, double-tap or press Escape to return. Motion starts off when your device requests reduced motion.
 
 Turn on **Mic** behind the star (or press V) and talk. Glint listens while you speak, the waves beside its eyes follow your volume, and speech wakes it from sleep. The page only measures loudness. Audio is never recorded and never leaves your device. The microphone starts off and turns off when you hide the tab. With motion off, Glint still switches to listening but the waves stay still.
+
+### Settings
+
+Tap the star and then **Settings** (or press the comma key) to find everything you can set:
+
+- **Passcode:** type it once here instead of in each view. Glint checks it before saving it. **Remove** makes this device forget it, along with what it opened, and turns off the notifications here. Your reminders, notes and to-dos stay.
+- **Connections:** Spotify, your calendars, GitHub, YouTube search and AI coding. Each one says how it is doing, with a button if something is missing or wrong. For YouTube, Glint only checks that the Worker has a key, because a real search would use up some of the day's.
+- **Alerts and voice:** what Glint tells you by itself, also [when it is closed](#glint-as-an-app), **Hey Glint**, subtitles and reading answers aloud.
+- **Pages and motion:** [your pages](#your-pages), and motion on or off.
+
+Every device has its own settings. `settings.js` shows them, while each part keeps its own.
 
 ### Touch
 
@@ -62,7 +73,7 @@ Swipe left or right on the face to go around a clock, Today, reminders and notes
 
 ### Your pages
 
-Tap the star and then **Pages** (or press P) to choose what you swipe through. Untick a page to hide it, and drag the handle to change the order, or use the up and down arrows on it. The face always comes first. Each device keeps its own choice.
+Tap the star, then **Settings** and **Choose your pages** (or press P) to choose what you swipe through. Untick a page to hide it, and drag the handle to change the order, or use the up and down arrows on it. The face always comes first. Each device keeps its own choice.
 
 A hidden page still does its work. Its reminders and alerts still come, and it opens when you ask Glint for it, tap an alert or use a key that leads there. It leaves again when you go to another page.
 
@@ -135,7 +146,7 @@ Glint then sends [what it would have told you](#glint-speaks-up) as notification
 - **Failed builds** come within about five minutes, from [your GitHub](#your-github). Builds that had failed before you turned this on don't count.
 - **AI sessions** come when [Claude, Codex or Copilot](#ai-coding-sessions) has needed you for about eight seconds, also if you are at the computer. Night mode and Focus don't hold back notifications, but the phone's own Do Not Disturb does.
 
-The bell at the top turns the notifications on and off along with the rest. Turn it off and on to choose again what Glint may tell you, or if you answered **Not now**. That also works in a browser without installing anything, for example on a computer. Notifications may come a little late when a phone saves power, and they need a connection. A reminder you add without one is sent to the Worker the next time Glint is open and online.
+The bell at the top turns the notifications on and off along with the rest. To choose again what Glint may tell you, or if you answered **Not now**, turn it off and on or open the [settings](#settings). That also works in a browser without installing anything, for example on a computer. Notifications may come a little late when a phone saves power, and they need a connection. A reminder you add without one is sent to the Worker the next time Glint is open and online.
 
 The Worker wakes up when something is due and sends it through the push service of your browser, which is Google's for Chrome. The text is encrypted, so only your device can read it. The service sees that a message comes from Glint's address, and when. The Worker keeps an address for each device, the departure you chose, your meetings for the next three hours and the keys for this in its storage, so there is nothing to set up. It only looks at your calendars and GitHub by itself while a device wants to know about them.
 
