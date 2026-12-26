@@ -147,7 +147,8 @@ class FakeGemini:
         if route.request.method == "OPTIONS":
             return route.fulfill(status=204, headers=cors)
         ask = json.loads(route.request.post_data)
-        assert ask["passcode"] == "sparkle"
+        if ask["passcode"] != "sparkle":
+            return route.fulfill(status=401, headers=cors, json=dict(error="passcode"))
         self.sessions = [each for each in self.sessions if each["id"] != ask.get("clear")]
         route.fulfill(headers=cors, json=dict(linked=self.computer, now=time.time() * 1000, sessions=self.sessions))
 
@@ -191,6 +192,9 @@ class FakeGemini:
             return route.fulfill(status=204, headers=cors)
         ask = json.loads(route.request.post_data)
         assert ask["passcode"] == "sparkle"
+        # Settings only asks whether there is a key.
+        if not ask["search"]:
+            return route.fulfill(status=400, headers=cors, json=dict(error="search"))
         self.searches.append(ask["search"])
         if ask["search"] == "too many":
             return route.fulfill(status=503, headers=cors, json=dict(error="quota"))
@@ -1630,6 +1634,7 @@ def ordering(page, name, press, gemini):
     assert len(usual) == 10, usual
     here("Glint")
     press("#pages [aria-current=true]")
+    press("#setup")
     press("#sort")
     dialog = page.locator("#arrange")
     expect(dialog).to_be_visible()
@@ -1649,6 +1654,8 @@ def ordering(page, name, press, gemini):
     page.screenshot(path=f"screens/{name}-pages-chosen.png")
     press("#arrange [value=done]")
     expect(dialog).to_be_hidden()
+    press("#settings .actions button")
+    expect(page.locator("#settings")).to_be_hidden()
     mine = ["Glint", "Today", "Clock", "Reminders and notes", "Chess"]
     assert dots() == mine, dots()
     page.keyboard.press("Escape")
@@ -1699,6 +1706,84 @@ def ordering(page, name, press, gemini):
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     assert dots() == usual, dots()
+
+
+def settling(page, name, press, gemini):
+    """Everything you can set is in one place, which tells how each connection is doing."""
+    dialog = page.locator("#settings")
+    row = lambda id: page.locator(f"#settings [data-link={id}]")
+    def shows(id, state, words, button=None):
+        expect(row(id)).to_have_attribute("data-state", state)
+        expect(row(id).locator("span")).to_have_text(words)
+        if button:
+            expect(row(id).locator("button")).to_have_text(button)
+        else:
+            expect(row(id).locator("button")).to_be_hidden()
+    before = page.evaluate("JSON.stringify(Object.entries(localStorage))")
+    linked, sessions, computer = gemini.linked, gemini.sessions, gemini.computer
+    gemini.linked, gemini.sessions, gemini.computer = True, [], False
+    gemini.session("one", "claude", "Glint", "working")
+    page.evaluate("""for (const key of ['glint-passcode', 'glint-github', 'glint-youtube-search', 'glint-spotify']) localStorage.removeItem(key)""")
+    page.reload()
+    page.wait_for_selector("#status:text-is('Classic')", timeout=60000)
+    press("#pages [aria-current=true]")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-menu-settings.png")
+    press("#setup")
+    expect(dialog).to_be_visible()
+    for id in ("calendars", "github", "youtube", "agents"):
+        shows(id, "none", "Needs the passcode", "Connect")
+    shows("spotify", "none", "Not connected", "Connect")
+    page.wait_for_timeout(900)
+    page.screenshot(path=f"screens/{name}-settings-empty.png")
+    assert dialog.evaluate("each => each.scrollWidth <= each.clientWidth && each.getBoundingClientRect().top >= 0 && each.getBoundingClientRect().bottom <= innerHeight")
+    # Only a passcode that works is kept.
+    form = page.locator("#settings [data-passcode]")
+    form.locator("input").fill("wrong")
+    press("#settings [data-edit] button")
+    expect(form.locator("p")).to_have_text("That passcode didn’t work.")
+    assert page.evaluate("localStorage.getItem('glint-passcode')") is None
+    form.locator("input").fill("sparkle")
+    press("#settings [data-edit] button")
+    expect(form.locator("p")).to_have_text("Saved on this device.")
+    shows("calendars", "good", "Google and Outlook")
+    shows("youtube", "good", "Ready")
+    shows("agents", "good", "1 session")
+    shows("github", "none", "Not connected", "Connect")
+    # A connection's own dialog opens on top, and the row knows afterwards.
+    press("#settings [data-link=github] button")
+    expect(page.locator("#connect-github")).to_be_visible()
+    press("#connect-github [value=show]")
+    shows("github", "good", "steffhe")
+    # The switches are the same ones as elsewhere.
+    for box, button in (("subtitles", "#subtitles"), ("moving", "#motion"), ("alerts", "#bell"), ("aloud", "#aloud")):
+        was = page.locator(button).get_attribute("aria-pressed")
+        assert page.locator(f"#settings [name={box}]").is_checked() == (was == "true"), box
+        for pressed in ({"true": "false", "false": "true"}[was], was):
+            press(f"#settings [name={box}]")
+            expect(page.locator(button)).to_have_attribute("aria-pressed", pressed)
+    page.wait_for_timeout(700)
+    dialog.evaluate("each => each.scrollTop = 0")
+    page.screenshot(path=f"screens/{name}-settings.png")
+    dialog.evaluate("each => each.scrollTop = each.scrollHeight")
+    page.screenshot(path=f"screens/{name}-settings-end.png")
+    press("#settings .actions button")
+    expect(dialog).to_be_hidden()
+    page.keyboard.press("Escape")
+    # Removing the passcode takes two taps, and closes everything it opened.
+    page.keyboard.press(",")
+    expect(dialog).to_be_visible()
+    press("#settings [data-remove]")
+    expect(page.locator("#settings [data-remove]")).to_have_text("Tap again to remove")
+    assert page.evaluate("localStorage.getItem('glint-passcode')") == "sparkle"
+    with page.expect_navigation():
+        press("#settings [data-remove]")
+    page.wait_for_selector("#status:text-is('Classic')", timeout=60000)
+    assert page.evaluate("['glint-passcode', 'glint-github', 'glint-youtube-search'].every(key => localStorage.getItem(key) === null)")
+    gemini.linked, gemini.sessions, gemini.computer = linked, sessions, computer
+    page.evaluate("saved => { localStorage.clear(); for (const [key, value] of JSON.parse(saved)) localStorage.setItem(key, value); }", before)
+    page.reload()
+    page.wait_for_selector("#status:text-is('Classic')", timeout=60000)
 
 
 def by_name(page, name, press, gemini):
@@ -2418,6 +2503,7 @@ with sync_playwright() as pw:
             spotify(page, name, press, gemini)
             by_voice(page, name, press, gemini)
             ordering(page, name, press, gemini)
+            settling(page, name, press, gemini)
             petting(page, name)
             by_name(page, name, press, gemini)
             by_camera(page, name, press, gemini)

@@ -482,6 +482,16 @@ export class Player {
     }
   }
 
+  // Whether Spotify answers. Resolves to a problem in words, if any.
+  async check() {
+    try {
+      await this.spotify.now();
+    } catch (error) {
+      if (!this.spotify.connected) this.report(error);
+      return problems[error.code] ?? problems.offline;
+    }
+  }
+
   report(error) {
     console.warn('Spotify', error.code ?? error);
     if (!this.spotify.connected && this.source === 'spotify') {

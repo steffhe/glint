@@ -96,7 +96,8 @@ export class YouTube {
       if (e.submitter?.value === 'cancel') return;
       localStorage.setItem('glint-passcode', connectDialog.querySelector('input').value);
       localStorage.setItem('glint-youtube-search', 'on');
-      this.search(input.value.trim());
+      const query = input.value.trim();
+      if (query) this.search(query);
     };
     tv.querySelector('button').onclick = () => this.close();
     this.pager = new Pager(stage, {
@@ -135,12 +136,34 @@ export class YouTube {
     return this.search(query);
   }
 
+  connect() {
+    this.connectDialog.querySelector('input').value = localStorage.getItem('glint-passcode') ?? '';
+    this.connectDialog.showModal();
+  }
+
+  // Whether you can search, without spending one of the day's searches. Resolves to a problem in words, if any.
+  async check() {
+    let problem;
+    try {
+      const response = await fetch(new URL('videos', this.server), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passcode: localStorage.getItem('glint-passcode'), search: '' })
+      });
+      // With a key, it only misses what to search for.
+      const { error } = await response.json();
+      if (error !== 'search') problem = error;
+    } catch (error) {
+      console.warn('YouTube search', error);
+      problem = 'server';
+    }
+    if (problem === 'passcode') localStorage.removeItem('glint-passcode');
+    return problem ? problems[problem] ?? problems.server : this.trouble;
+  }
+
   // Searching needs the voice server, which keeps the key and wants the passcode.
   async search(query) {
     const passcode = localStorage.getItem('glint-passcode');
     if (!passcode || !localStorage.getItem('glint-youtube-search')) {
-      this.connectDialog.querySelector('input').value = passcode ?? '';
-      this.connectDialog.showModal();
+      this.connect();
       return;
     }
     const turn = this.turn = {};
@@ -155,6 +178,7 @@ export class YouTube {
       if (turn !== this.turn) return 'Another search came first.';
       if (response.ok) {
         this.turn = null;
+        this.trouble = '';
         this.show(answer.videos.map(({ video, name }) => ({ video, name: plain(name).slice(0, 100) })));
         grow(this.shelf.querySelectorAll('.panel:not([inert]) button'));
         this.onNote();
@@ -169,7 +193,7 @@ export class YouTube {
     if (problem === 'passcode') localStorage.removeItem('glint-passcode');
     if (problem === 'passcode' || problem === 'missing') localStorage.removeItem('glint-youtube-search');
     this.show(null);
-    const words = problems[problem] ?? problems.server;
+    const words = this.trouble = problems[problem] ?? problems.server;
     this.onNote(words);
     return words;
   }

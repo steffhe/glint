@@ -102,6 +102,12 @@ export class Push {
     this.onNote(problem);
   }
 
+  // Before the passcode leaves this device.
+  async stop() {
+    this.#wanted = false;
+    if (this.possible && this.chosen === 'on') await this.#change();
+  }
+
   // Makes it so, one change at a time. Returns what went wrong.
   #change(passcode = localStorage.getItem(passcodeKey)) {
     return this.#work = this.#work.then(() => this.#wanted ? this.#join(passcode) : this.#leave(passcode)).catch(error => {
