@@ -62,7 +62,7 @@ With the motion off, it simply stands where it belongs.
 
 Swipe left or right on the face to go around a clock, Today, reminders and notes, music, YouTube, keys, GitHub, Glint's memory, and chess. The dots below it, where the star shows the open page, and the arrow keys do the same. Choosing an expression or starting **Talk** brings the face back.
 
-- **Clock** follows your device's time zone and language, and always shows 24-hour time. Swipe up for a calendar with today marked, and use its arrows to see other months. Below it are [your own events](#your-calendars). Tap a day to list what comes from then on.
+- **Clock** follows your device's time zone and language, and always shows 24-hour time. Swipe up for a calendar with today marked, and use its arrows to see other months. Below it are [your own events](#your-calendars). Tap a day to list what comes from then on, and press + to [add an event](#new-events).
 - **Timer** is above the clock. Swipe down, set the minutes and tap the drop to start or pause it. It empties as time runs out, and then Glint looks surprised and rings. Keep the page open, because a phone may not ring from a closed page or with the screen off.
 - **Today** shows the weather, your next event and a to-do list. Tap a to-do to tick it off. There is room for three, and the button beside them shows all of them and adds new ones. The list is saved in your browser and [shared with your other devices](#your-devices). Swipe up for departures from your stop in Norway, which you choose by tapping the weather. Swipe down for trains from another station. Tap the stop's name above either list to choose the lines and directions you take, and how many minutes you need to get there. What leaves sooner than that is not shown. Its list shows only trains, so buses that replace them are left out.
 - **Reminders and notes** keeps what Glint should remember for you. Press + to add a reminder, which can repeat, or [ask Glint](#real-conversation). Tap the circle when it is done, or the text to change it. Swipe up for your notes. Both are saved in your browser and [shared with your other devices](#your-devices).
@@ -206,6 +206,12 @@ The calendar can show events from Google and Outlook, through the private link e
 
 Anyone with such a link can read that calendar, so never put it in the code. Both services can replace a link that got out. The Worker passes the events to your browser and stores nothing, unless you want [notifications](#glint-as-an-app) about meetings. Glint reads them at most every ten minutes, to [tell you about meetings](#glint-speaks-up), while the calendar is open or when you ask **Talk** about your day. With alerts off, it doesn't read them in the background. Only when you ask do the events that the view lists go to Gemini. [ical.js](https://github.com/kewisch/ical.js) reads the files (MPL 2.0).
 
+#### New events
+
+Press + above your events, or ask Glint, such as "Put the dentist in my calendar on Friday at ten" or "Legg inn hyttetur fra fredag til søndag". Glint fills in a form with the title, day, times and place. Check it, then press **Google** or **Outlook**. That calendar opens in a new tab with the event filled in, and it is only added when you press **Save** there. You can also set guests, a repeat or another calendar there.
+
+The private links can only be read, so Glint can't save, change or delete events itself. In return, this needs no new access and works without connecting the calendars. You have to be signed in to the calendar in that browser. **Outlook** opens the version for work and school accounts. Glint looks at your calendars again when you come back, but Google and Microsoft can take a while to update the private links.
+
 ### Your GitHub
 
 The Worker you set up for [Talk](#real-conversation) can also keep a read-only GitHub token, which the same passcode opens:
@@ -276,6 +282,7 @@ Glint can also open its views and answer from them. For example:
 - "Set a timer for ten minutes", then "add two minutes", "pause it" or "stop it"
 - "Add milk to my list" or "Kryss av melk"
 - "Remind me to call mum at four", "Minn meg på å ta ut søpla hver mandag klokka åtte" or "Remind me again in ten minutes"
+- "Put the dentist in my calendar on Friday at ten" or "Legg inn hyttetur fra fredag til søndag", which [you save yourself](#new-events)
 - "Note that the key is under the mat" or "Hva har jeg notert?"
 - "Did my build pass?" or "Find videos about lava lamps"
 - "Remember that I like strong coffee", "Hva husker du om meg?" or "Glem at jeg liker kaffe"

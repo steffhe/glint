@@ -1,6 +1,7 @@
 import { hour } from './clock.js';
 import { summary } from './travel.js';
 import { moment } from './notes.js';
+import { plan } from './plan.js';
 
 // What Glint can do with its views during a conversation. The names and parameters are described
 // to Gemini in Server/worker.js. An answer holds only what the opened view shows, and goes to Gemini.
@@ -51,7 +52,7 @@ async function soon(answer) {
 }
 
 // The place in each list is the page inside the view, counted from the top.
-export function voice({ go, timer, calendar, today, youtube, github, memory, notes, game, camera, leave }) {
+export function voice({ go, timer, calendar, today, youtube, github, memory, notes, game, planner, camera, leave }) {
   const leaving = async (what, place, most) => {
     if (!today[place]) return { problem: missing[place] };
     const calls = await soon(today.latest(what));
@@ -215,6 +216,22 @@ export function voice({ go, timer, calendar, today, youtube, github, memory, not
         return { saved: notes.tell(found) };
       } else return { problem: 'There is no such action.' };
       return known();
+    },
+    // Opens the form. Only a tap there, and Save in the calendar itself, makes it real.
+    plan_event: ({ action, ...about }) => {
+      if (action === 'cancel') {
+        planner.close();
+        return { closed: true, note: 'Nothing was saved from here.' };
+      }
+      const { event: planned, problem } = plan(about);
+      if (problem) return { problem };
+      calendar.pick(midnight(planned.start));
+      go('clock', 3);
+      planner.show(planned);
+      return {
+        form: { ...event(planned), ...planned.place && { place: planned.place } }, saved: false,
+        note: 'The form is on the screen, but nothing is saved yet. They check it, tap Google or Outlook, and press Save in the calendar that opens.'
+      };
     },
     change_note: ({ action, text }) => {
       go('notes', notes.below);

@@ -7,8 +7,8 @@ export const most = 30;  // Of each kind.
 const longest = { reminder: 120, note: 1000 };
 const repeats = { daily: 'Daily', weekdays: 'Weekdays', weekly: 'Weekly' };
 const make = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
-const two = value => String(value).padStart(2, '0');
-const isoDay = date => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+export const two = value => String(value).padStart(2, '0');
+export const isoDay = date => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
 const short = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
 const long = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -20,7 +20,7 @@ export function clock(text) {
 }
 
 // A real day such as 2026-12-24, at a time of day.
-function on(day, { hours, minutes }) {
+export function on(day, { hours, minutes }) {
   const [, year, month, date] = /^(\d{4})-(\d\d)-(\d\d)$/.exec(day)?.map(Number) ?? [];
   const found = new Date(year, month - 1, date, hours, minutes);
   return found.getMonth() === month - 1 && found.getDate() === date ? found.getTime() : null;

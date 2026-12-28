@@ -228,11 +228,12 @@ dialog .todos i{width:18px;height:18px;border:2px solid #9caec3}
 .note button svg{width:max(20px,calc(4*var(--u)));height:max(20px,calc(4*var(--u)))}
 .note button{flex:none;align-self:stretch;min-width:44px;min-height:0;padding:0 calc(2*var(--u));border:0;background:none;color:#9caec3;font-size:inherit}
 /* Reminders and notes. The tick is a to-do's, and a reminder that is due turns gold. */
-#notes .head{display:flex;align-items:center;justify-content:space-between;width:calc(74*var(--u))}
-#notes .head h3{margin:0}
+:is(#notes,#clock) .head{display:flex;align-items:center;justify-content:space-between;width:calc(74*var(--u))}
+:is(#notes,#clock) .head h3{margin:0}
+#clock .head{width:calc(68*var(--u))}
 #notes p{white-space:normal;text-align:center;text-wrap:balance}
-#notes .head svg{width:max(20px,calc(4.6*var(--u)));height:max(20px,calc(4.6*var(--u)))}
-#notes .head button{width:max(44px,calc(9*var(--u)));min-height:0;height:max(36px,calc(9*var(--u)));padding:0;color:var(--sky)}
+:is(#notes,#clock) .head svg{width:max(20px,calc(4.6*var(--u)));height:max(20px,calc(4.6*var(--u)))}
+:is(#notes,#clock) .head button{width:max(44px,calc(9*var(--u)));min-height:0;height:max(36px,calc(9*var(--u)));padding:0;color:var(--sky)}
 #notes .note{padding-left:0;overflow:hidden}
 #notes .note :is(button,small){border-radius:0}
 #notes .tick{display:grid;place-items:center;width:max(44px,calc(9*var(--u)));padding:0}
@@ -573,6 +574,10 @@ dialog .actions{margin-top:18px}
 #sort{width:100%;margin-top:4px}
 dialog textarea{display:block;box-sizing:border-box;width:min(316px,calc(100vw - 78px));resize:none}
 .pair{display:grid;grid-template-columns:1.5fr 1fr;gap:10px;margin:12px 0}.pair label+label{margin:0}.pair input{box-sizing:border-box;width:100%;min-width:0;height:46px}
+/* A new event has times, or a last day if it takes the whole day. */
+#plan label[hidden],#plan .pair:not(:has(label:not([hidden]))){display:none}
+#plan .pair{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+#plan label{margin-top:0}#plan .switch{margin:4px 0}#plan .where{margin:14px 0 0}
 dialog{max-height:calc(100dvh - 24px);overflow:auto}
 dialog ol{margin:0 0 16px;padding-left:20px;display:grid;gap:10px;font-size:14px;color:#d5e3f6}
 dialog a{color:var(--sky)}

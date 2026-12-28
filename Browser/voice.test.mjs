@@ -37,6 +37,7 @@ function glint(more = {}) {
       write: text => text ? {} : { problem: 'Empty.' }, erase: note => changed.push(['erase', note.text]),
       ...Object.fromEntries(['tick', 'remove', 'postpone', 'change'].map(name => [name, (...args) => changed.push([name, ...args.slice(1)])])),
     },
+    planner: { show: event => changed.push(['show', event]), close: () => changed.push(['close']) },
     leave: () => true, game: { tell: () => ({ level: 'Easy', turn: 'the person' }) },
     camera: async open => { changed.push(['camera', open]); return ''; },
     ...more,
@@ -196,6 +197,21 @@ test('reminders need a time, and are found by their words', async () => {
   assert.deepEqual(changed.map(([name]) => name), ['postpone', 'change', 'tick', 'remove']);
   assert.ok((await actions('change_reminder', { action: 'explode', text: 'mamma' })).problem);
   assert.deepEqual([...new Set(went)], ['notes 0']);
+});
+
+test('an event is only filled in, and never called saved', async () => {
+  const { actions, went, changed } = glint(), year = new Date().getFullYear() + 1;
+  const answer = await actions('plan_event', { action: 'fill', title: 'Tannlege', date: `${year}-03-05`, time: '10:00', place: 'Storgata 1' });
+  assert.equal(answer.saved, false);
+  assert.equal(answer.form.from, '10:00');
+  assert.equal(answer.form.to, '11:00');
+  assert.equal(answer.form.place, 'Storgata 1');
+  assert.deepEqual(changed[0][1].start, new Date(year, 2, 5, 10));
+  assert.deepEqual(went, ['clock 3']);
+  assert.match((await actions('plan_event', { action: 'fill', title: 'Tannlege' })).problem, /time is missing/);
+  assert.equal(changed.length, 1);
+  await actions('plan_event', { action: 'cancel' });
+  assert.deepEqual(changed[1], ['close']);
 });
 
 test('notes are written down, and only the one meant is deleted', async () => {

@@ -24,8 +24,8 @@ export class Calendar {
   state = 'off';  // Then 'asking' and 'ready'.
 
   // Without a server there are no events, only the month.
-  constructor(root, dialog, stage, { server, enabled, onNote, onChange }) {
-    Object.assign(this, { root, dialog, server, onNote, onChange, levels: root.querySelector('.levels') });
+  constructor(root, dialog, stage, { server, enabled, onNote, onChange, onPlan }) {
+    Object.assign(this, { root, dialog, server, onNote, onChange, onPlan, levels: root.querySelector('.levels') });
     this.above = [root.querySelector('#timer'), root.querySelector('#time')];
     this.panel = root.querySelector('#calendar');
     this.title = this.panel.querySelector('h3');
@@ -200,12 +200,17 @@ export class Calendar {
   }
 
   list(title, ...rows) {
-    const page = document.createElement('div'), heading = document.createElement('h3');
+    const page = document.createElement('div'), head = document.createElement('div'), heading = document.createElement('h3'), add = document.createElement('button');
     page.className = 'panel agenda';
+    head.className = 'head';
     page.setAttribute('role', 'group');
     page.setAttribute('aria-label', title);
     heading.textContent = title;
-    page.append(heading, ...rows);
+    add.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+    add.setAttribute('aria-label', 'New event');
+    add.onclick = () => this.onPlan(this.day);
+    head.append(heading, add);
+    page.append(head, ...rows);
     return page;
   }
 
