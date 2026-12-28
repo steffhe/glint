@@ -1,6 +1,7 @@
 // A conversation with Gemini Live. The voice server in Server/ trades the passcode for a
 // short-lived token, then audio streams straight to Google and back. A written conversation
 // uses no microphone: Gemini still speaks, its transcript is shown, and the sound is optional.
+import { Echo } from './echo.js';
 import { openMic, Silence, tidy } from './mic.js';
 
 const live = 'wss://generativelanguage.googleapis.com/ws/' +
@@ -39,8 +40,10 @@ function decode(text) {
 
 export class Talk {
   #server; #passcode; #onWords; #onHeard; #onFeeling; #onAction; #onPause; #onSlow; #onSilent; #onEnd;
-  #context; #stream; #source; #capture; #silence; #input; #output; #socket; #handle;
+  #context; #stream; #source; #capture; #silence; #input; #output; #voice; #socket; #handle;
   #samples = new Float32Array(2048);
+  #echo = new Echo();
+  #spoken = new Float32Array(4096);
   #sources = new Set();
   #playUntil = 0;
   #cues = [];  // What happens when the voice gets there.
@@ -107,6 +110,10 @@ export class Talk {
     this.#output = context.createAnalyser();
     this.#output.fftSize = 1024;
     this.#output.connect(context.destination);
+    // Long enough to miss nothing between two pieces from the microphone.
+    this.#voice = context.createAnalyser();
+    this.#voice.fftSize = 4096;
+    this.#output.connect(this.#voice);
   }
 
   write(text) {
@@ -153,7 +160,8 @@ export class Talk {
     }
   }
 
-  #openMic() { return openMic({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }, this.#onSlow); }
+  // "all" also takes out what this page plays itself. Browsers that don't know it read it as true.
+  #openMic() { return openMic({ echoCancellation: 'all', noiseSuppression: true, autoGainControl: true }, this.#onSlow); }
 
   // Listens to this microphone instead of the one before.
   #attach(stream) {
@@ -231,7 +239,7 @@ export class Talk {
 
   #hear(sound) {
     this.#silence?.hear(sound);
-    const pieces = this.#before?.() ?? [sound];
+    const pieces = this.#before?.() ?? this.#echo.pass(sound, volume(this.#voice, this.#spoken));
     this.#before = null;
     if (this.#held) {
       // Longer than that only happens at the free limit.
