@@ -35,6 +35,7 @@ class FakeGemini:
         self.answers, self.mute, self.written = [], False, []
         self.notes, self.conversations = [], []
         self.searches, self.looked, self.pictures = [], [], []
+        self.searchless = False  # Google refuses web search on a free key, and calls it the limit.
         self.linked, self.meeting, self.failed, self.passed = False, None, False, False
         self.shared, self.version = {}, 0
         self.spotify = None
@@ -249,6 +250,8 @@ class FakeGemini:
         message = json.loads(text)
         if "setup" in message:
             self.setup = message["setup"]
+            if self.searchless and not self.asked[-1].get("plain"):
+                return self.socket.close(code=1011, reason="You exceeded your current quota")
             self.send(setupComplete={})
             self.send(sessionResumptionUpdate=dict(newHandle=f"handle-{self.connections}", resumable=True))
             return
@@ -3313,9 +3316,19 @@ with sync_playwright() as pw:
             heard = gemini.heard
             page.wait_for_timeout(300)
             assert gemini.heard == heard, "Audio was sent after the conversation ended"
-            # The saved passcode starts the next one directly. At the free limit it takes a break, then goes on.
+            # The saved passcode starts the next one directly. If only the search is refused, Glint talks without it.
+            gemini.searchless, before = True, len(gemini.asked)
+            press("#talk")
+            expect(talk).to_have_text("End talk", timeout=8000)
+            expect(page.locator("#hint")).to_contain_text("Say hello")
+            assert [ask.get("plain") for ask in gemini.asked[before:]] == [None, True], gemini.asked[before:]
+            press("#talk")
+            expect(talk).to_have_text("Talk")
+            # It remembers that, so the next one starts without a detour. At the free limit it takes a break, then goes on.
             press("#talk")
             expect(talk).to_have_text("End talk")
+            assert len(gemini.asked) == before + 3, gemini.asked[before:]
+            gemini.searchless = False
             gemini.socket.close(code=1011, reason="You exceeded your current quota")
             expect(page.locator("#hint")).to_contain_text("Catching my breath")
             expect(talk).to_have_text("End talk")

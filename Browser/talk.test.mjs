@@ -20,7 +20,8 @@ function begin(t) {
     constructor() { all.socket = this; queueMicrotask(() => this.onopen()); }
     send(text) {
       const message = JSON.parse(text);
-      if (message.setup && all.deny-- > 0) this.onclose({ code: 1007, reason: 'Invalid argument' });
+      if (message.setup && all.full-- > 0) this.onclose({ code: 1011, reason: 'You exceeded your current quota' });
+      else if (message.setup && all.deny-- > 0) this.onclose({ code: 1007, reason: 'Invalid argument' });
       else if (message.setup) this.say({ setupComplete: {}, sessionResumptionUpdate: { resumable: true, newHandle: 'h' } });
       else all.sent.push(message.realtimeInput?.text ?? 'answer');
     }
@@ -43,15 +44,17 @@ test('the free limit gives a break, and what was written is asked again', async 
   assert.equal(all.asked[0].careful, false);
   all.socket.say({ sessionResumptionUpdate: { resumable: true, newHandle: 'h' } });
   all.talk.write('Hei');
-  all.refuse = 1;
+  // Once without search, and once after the first break.
+  all.refuse = 2;
   all.limit();
+  await all.wait(0);
   assert.deepEqual(all.events, [[true]]);
   await all.wait(20000);
   assert.deepEqual(all.events, [[true]], 'Still refused');
   await all.wait(20000);
   assert.deepEqual(all.events, [[true], [false, true]]);
   assert.deepEqual(all.sent, ['Hei', 'Hei']);
-  assert.deepEqual(all.asked.at(-1), { passcode: 'sparkle', handle: 'h', careful: true });
+  assert.deepEqual(all.asked.at(-1), { passcode: 'sparkle', handle: 'h', careful: true, plain: true });
   all.talk.stop();
 });
 
@@ -138,14 +141,41 @@ test('Glint still talks when Google turns the search down', async t => {
   assert.equal(all.asked.length, 4);
 });
 
-test('a second limit soon after the first leaves the search out', async t => {
+// Google calls it a limit, whether it comes while connecting or right after.
+for (const [when, start] of [['while connecting', 5e12], ['right after', 6e12]])
+  test(`a search that is not free is left out at once, for a day: ${when}`, async t => {
+    const kept = new Map(), original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)) } });
+    t.after(() => { delete globalThis.localStorage; if (original) Object.defineProperty(globalThis, 'localStorage', original); });
+    const all = begin(t);
+    t.mock.timers.setTime(start);
+    if (when === 'while connecting') all.full = 1;
+    await all.talk.start();
+    all.talk.write('Hei');
+    if (when === 'right after') all.limit();
+    await all.wait(0);
+    assert.deepEqual(all.asked.map(({ plain }) => plain), [undefined, true]);
+    assert.deepEqual(all.events, [], 'No break');
+    assert.equal(all.sent.at(-1), 'Hei');
+    assert.equal(kept.get('glint-no-search'), String(start + 86400000));
+    all.talk.stop();
+  });
+
+test('the limit for a minute leaves search out for ten minutes only', async t => {
   const all = begin(t);
-  t.mock.timers.setTime(4e12);
+  t.mock.timers.setTime(7e12);
   await all.talk.start();
-  for (const plain of [undefined, true]) {
-    all.limit();
-    await all.wait(20000);
-    assert.equal(all.asked.at(-1).plain, plain);
-  }
+  await all.wait(70000);
+  all.limit();
+  await all.wait(0);
+  assert.equal(all.asked.at(-1).plain, true);
+  // Without search it is refused as well, so now it takes a break.
+  all.limit();
+  assert.deepEqual(all.events, [[true]]);
+  await all.wait(20000);
+  assert.equal(all.asked.at(-1).careful, true);
   all.talk.stop();
+  await all.wait(700000);
+  await new Talk('https://voice.test/', 'sparkle', { voice: false }).start();
+  assert.equal(all.asked.at(-1).plain, undefined);
 });

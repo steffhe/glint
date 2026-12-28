@@ -13,7 +13,11 @@ const faint = 30;  // Weaker sound than this is no voice.
 // It therefore clears by itself, and a shorter conversation stays under it afterwards.
 const pauses = [20000, 20000, 25000], careful = 600000;
 let carefulUntil = 0;
-let plainUntil = 0;  // Without web search, because Google turned it down.
+// Google also calls it the limit when a free key has no web searches. That doesn't clear in a minute, so Glint
+// goes on without search, and remembers for a day when search is what was refused.
+const day = 86400000, quick = 60000, noSearch = 'glint-no-search';
+let plainUntil = 0;
+const plain = () => Date.now() < Math.max(plainUntil, Number(globalThis.localStorage?.getItem(noSearch)) || 0);
 // Now and then Gemini ends its turn without a word, or goes quiet after a view has answered.
 const nudge = '(A note from the page, not from the person: they have not heard an answer yet. ' +
   'Answer their last message now, in the language they used, without mentioning this note.)';
@@ -64,6 +68,7 @@ export class Talk {
   #leaving = false;
   #failures = 0;
   #lastExchange = 0;
+  #openedAt = 0;
   #ended = false;
   #before;  // Gives what you said before this conversation could listen.
   #held;  // The same, and more, until the connection is ready.
@@ -262,8 +267,17 @@ export class Talk {
 
   // Waits when the free limit is reached, for about a minute at most.
   async #connect(limited = false) {
-    let tries = 0;
+    // A limit this early is hardly the tokens of a whole minute.
+    const early = !limited || Date.now() - this.#openedAt < quick && Date.now() >= carefulUntil;
+    let tries = 0, swapped = false, waited = false;
     for (;;) {
+      if (limited && !plain()) {
+        this.#drop();
+        plainUntil = Date.now() + careful;
+        swapped = true;
+        limited = false;
+        waited = this.voice && this.ready;
+      }
       if (limited) {
         carefulUntil = Date.now() + careful;
         this.#drop();
@@ -278,7 +292,7 @@ export class Talk {
         break;
       } catch (error) {
         if (error.code === 'quota') limited = true;
-        else if (error.refused && Date.now() >= plainUntil) {
+        else if (error.refused && !plain()) {
           // It may be the search that Google refuses, and talking matters more.
           plainUntil = Date.now() + careful;
           limited = false;
@@ -287,7 +301,10 @@ export class Talk {
     }
     this.paused = false;
     this.#lastExchange = performance.now();
-    if (tries) this.#onPause(false, this.#busy);
+    this.#openedAt = Date.now();
+    // It was the search, because the same conversation opened at once without it.
+    if (swapped && early && !tries) globalThis.localStorage?.setItem(noSearch, Date.now() + day);
+    if (tries || waited) this.#onPause(false, this.#busy);
   }
 
   async #open() {
@@ -296,7 +313,7 @@ export class Talk {
       response = await fetch(this.#server, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: this.#passcode, handle: this.#handle, careful: Date.now() < carefulUntil, ...Date.now() < plainUntil && { plain: true } }),
+        body: JSON.stringify({ passcode: this.#passcode, handle: this.#handle, careful: Date.now() < carefulUntil, ...plain() && { plain: true } }),
       });
     } catch { throw new TalkError('server'); }
     const answer = await response.json().catch(() => ({}));
@@ -335,8 +352,6 @@ export class Talk {
     this.#drop();
     if (this.#farewell) return this.stop(this.#last.reason);
     if (++this.#failures > 3) return this.stop('connection');
-    // A shorter conversation did not help, so the searches may be what is used up.
-    if (limited && Date.now() < carefulUntil) plainUntil = Date.now() + careful;
     try {
       // What the limit refused was never answered, and may not be in Gemini's memory.
       const again = limited && this.#busy && !this.#acted && !this.#waiting.length;
