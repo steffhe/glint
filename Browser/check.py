@@ -3070,8 +3070,11 @@ def two_devices(page, name, press, gemini):
         here.bring_to_front()
         here.evaluate("""() => { localStorage['glint-todo'] = JSON.stringify(['Milk', 'Bread']); localStorage['glint-notes'] = '[]'; localStorage['glint-reminders'] = '[]';
             localStorage['glint-chess-record'] = '{"1":[2,1,0]}'; localStorage['glint-chess'] = JSON.stringify({ level: 1, side: 1, played: ['e2e4', 'e7e5'] });
-            for (const key of ['glint-shared', 'glint-chess-others', 'glint-going']) delete localStorage[key]; }""")
+            for (const key of ['glint-passcode', 'glint-chess-others', 'glint-going']) delete localStorage[key]; }""")
+        # It may be sharing right now. Without the passcode it doesn't start again, and what it brings is forgotten too.
+        here.wait_for_timeout(1500)
         gemini.shared.clear()
+        here.evaluate("() => { delete localStorage['glint-shared']; localStorage['glint-passcode'] = 'sparkle'; }")
         here.reload()
         expect(here.locator("#status")).to_have_text("Classic", timeout=60000)
         expect(here.locator("#overview .todos button span")).to_have_text(["Milk", "Bread"])
