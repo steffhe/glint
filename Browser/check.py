@@ -1311,7 +1311,7 @@ def capshots(page, name, press, touch):
     expect(line).to_have_text("Paused")
     page.keyboard.press("Space")
     expect(platform).to_have_attribute("aria-label", re.compile("^Shoot and turn around"))
-    # Without a finger to help you, Glint wins.
+    # Without a finger to help you, Glint takes your caps.
     expect(line).to_have_text("Winner shot!", timeout=90000)
     page.wait_for_timeout(250)
     page.screenshot(path=f"screens/{name}-capshots-winner.png")

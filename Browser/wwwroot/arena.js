@@ -1,9 +1,11 @@
-// The rules of the Capshots page: two strikers run around the rim of a round platform. The only thing they can do is
-// shoot straight across and turn around, both at once. Angles are in radians, and the rim is 1 from the middle.
+// The rules of the Capshots page: two drones with caps hover around the rim of a round platform. The only thing they can
+// do is shoot straight across and turn around, both at once. A capshot, a clean hit, knocks the cap off and scores. A graze
+// only loosens the cap, and then the next hit takes it. Angles are in radians, and the rim is 1 from the middle.
 export const goal = 3;
-export const body = .1, ball = .045;  // How large a striker and a shot are.
+export const body = .1, ball = .045;  // How large a drone and a shot are.
 export const reload = .6;
-const pace = 1.5, flight = 4.4, away = .9;  // Radians and distance per second, and how long a striker is gone after a hit.
+const clean = .085;  // How far beside the middle a capshot can hit.
+const pace = 1.5, flight = 4.4, away = .9;  // Radians and distance per second, and how long a drone is gone after a hit.
 const turn = 2 * Math.PI;
 
 // The shortest way from one angle to another.
@@ -15,17 +17,17 @@ export class Arena {
   shots = [];
   winner = null;
 
-  // Striker 0 is you and 1 is Glint, whose skill goes from 0 to 1. onEvent hears of a shot, turn, bump, clash, hit and return.
+  // Drone 0 is you and 1 is Glint, whose skill goes from 0 to 1. onEvent hears of a shot, turn, bump, clash, graze, capshot and return.
   constructor({ skill = 0, random = Math.random, onEvent = () => { } } = {}) {
     Object.assign(this, { skill, random, onEvent });
-    this.strikers = [{ angle: Math.PI / 2, way: -1 }, { angle: -Math.PI / 2, way: -1 }].map(each => ({ ...each, wait: 0, gone: 0 }));
+    this.drones = [{ angle: Math.PI / 2, way: -1 }, { angle: -Math.PI / 2, way: -1 }].map(each => ({ ...each, wait: 0, gone: 0 }));
     this.aim();
     this.pause = 1.2;  // Glint lets you begin.
   }
 
   // Shoots if the next shot is ready, and turns around either way.
   act(who) {
-    const me = this.strikers[who];
+    const me = this.drones[who];
     if (this.winner !== null || me.gone) return;
     const loaded = !me.wait;
     if (loaded) {
@@ -36,9 +38,9 @@ export class Arena {
     this.onEvent(loaded ? 'shot' : 'turn', who);
   }
 
-  // How far a striker who keeps running will be from where a shot lands.
+  // How far a drone who keeps running will be from where a shot lands.
   miss(shot, who) {
-    const { angle, way } = this.strikers[who];
+    const { angle, way } = this.drones[who];
     return between(shot.angle + Math.PI, angle + way * pace * (2 - shot.far) / flight);
   }
 
@@ -51,7 +53,7 @@ export class Arena {
   }
 
   think(dt) {
-    const { skill, random, strikers: [you, me] } = this;
+    const { skill, random, drones: [you, me] } = this;
     if (me.gone) return;
     for (const shot of this.shots) {
       if (shot.who || shot.seen === false) continue;
@@ -77,16 +79,17 @@ export class Arena {
   }
 
   tick(dt) {
-    const { strikers, shots } = this, [a, b] = strikers;
+    const { drones, shots } = this, [a, b] = drones;
     this.think(dt);
-    strikers.forEach((each, who) => {
+    drones.forEach((each, who) => {
       if (each.gone) {
         if ((each.gone = Math.max(0, each.gone - dt))) return;
         // Back a quarter of the way around, where no shot can be waiting.
-        const other = strikers[1 - who];
+        const other = drones[1 - who];
         each.angle = other.angle - other.way * Math.PI / 2;
         each.way = other.way;
         each.wait = 0;
+        each.loose = false;
         this.onEvent('return', who);
         return;
       }
@@ -110,12 +113,18 @@ export class Arena {
       return;
     }
     for (const shot of shots) {
-      const target = strikers[1 - shot.who];
+      const target = drones[1 - shot.who];
       if (target.gone || !near(at(shot), spot(target.angle), body + ball)) continue;
+      if (!target.loose && Math.abs(between(shot.angle + Math.PI, target.angle)) > clean) {
+        target.loose = true;
+        this.shots = shots.filter(each => each !== shot);
+        this.onEvent('graze', shot.who, spot(target.angle));
+        return;
+      }
       this.shots = [];
       target.gone = away;
       if (++this.score[shot.who] === goal) this.winner = shot.who;
-      this.onEvent('hit', shot.who, spot(target.angle));
+      this.onEvent('capshot', shot.who, spot(target.angle));
       return;
     }
     this.shots = shots.filter(({ far }) => far < 2.15);

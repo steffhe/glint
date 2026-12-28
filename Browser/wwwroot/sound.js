@@ -45,13 +45,15 @@ const sounds = {
   turn: () => drop(240, 330, .07, { loud: .1 }),
   bump: () => drop(180, 120, .1, { loud: .25 }),
   clash: () => drop(1100, 1500, .16, { loud: .14, type: 'triangle' }),
-  hit: () => {
+  graze: () => drop(280, 130, .16, { loud: .35 }),
+  // A pop and three bells that rise quickly, E, G and C, as in the big game.
+  capshot: () => {
     drop(340, 70, .3, { loud: .45 });
-    drop(500, 1000, .2, { delay: .07, loud: .2 });
+    [1319, 1568, 2093].forEach((note, i) => drop(note * .985, note, .5, { delay: .06 + .07 * i, loud: .17, type: 'triangle' }));
   },
-  hurt: () => {
+  capLost: () => {
     drop(300, 50, .4, { loud: .45 });
-    drop(420, 220, .26, { delay: .08, loud: .18 });
+    [1047, 784, 659].forEach((note, i) => drop(note * 1.02, note, .4, { delay: .06 + .08 * i, loud: .13, type: 'triangle' }));
   }
 };
 

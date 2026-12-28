@@ -298,9 +298,9 @@ body:not(.still) .squares button:active{scale:none}
   .side button{font-size:clamp(14px,1.3cqw,17px)}
 }
 /* Capshots: a round platform in space, drawn on a canvas. The whole square around it is the one button. */
-#capshots .arena{position:relative;flex:none;width:var(--board);height:var(--board);min-height:0;border:0;border-radius:50%;background:none;filter:none}
+#capshots .arena{position:relative;flex:none;width:var(--board);height:var(--board);min-height:0;border:0;border-radius:28px;background:none;filter:none}
 body:not(.still) #capshots .arena:active{scale:none}
-.arena canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:50%}
+.arena canvas{position:absolute;inset:0;width:100%;height:100%}
 #capshots .loud{width:44px;padding:0}
 .loud[aria-pressed=true] .off,.loud[aria-pressed=false] .on{display:none}
 .crowns{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
