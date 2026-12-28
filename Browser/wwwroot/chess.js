@@ -419,8 +419,9 @@ export const levels = [
 // One more level follows you: it plays a little better every time you win, and a little worse every time you lose.
 export const matching = levels.length, stride = .25;
 
-// Anything from 0, the first level, to 4, the last. From Hard to Hardest is a long way, so there is a step between them.
-const stairs = [...levels.slice(0, 4).map((level, at) => ({ at, ...level })), { at: 3.5, depth: 4, sight: .96, whim: 20 }, { at: 4, depth: 5, sight: 1, whim: 0 }];
+// Anything from 0, the first level, to 4, the last. From Hard to Hardest is a long way, so there are steps between them.
+const stairs = [...levels.slice(0, 4).map((level, at) => ({ at, ...level })), { at: 3.25, depth: 3, sight: .94, whim: 25 },
+  { at: 3.5, depth: 4, sight: .96, whim: 20 }, { at: 4, depth: 5, sight: 1, whim: 0 }];
 export function between(skill) {
   if (Number.isInteger(skill)) return levels[skill];
   const next = stairs.findIndex(({ at }) => at > skill), a = stairs[next - 1], b = stairs[next], part = (skill - a.at) / (b.at - a.at);

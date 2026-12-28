@@ -623,7 +623,7 @@ export class Game {
       this.past.querySelector('input').value = tour.at;
       [...this.past.querySelectorAll('i')].forEach((dot, i) => dot.classList.toggle('here', tour.mistakes[i] === tour.slip));
     } else this.point();
-    if (thinking === 'review') this.say('Glint is thinking back…', this.name);
+    if (thinking === 'review') this.say('Thinking back…', this.name);
     else if (tour && (tour.at < end || tour.slip)) {
       const { at, slip } = tour, score = tour.scores[at] * side, ahead = score > 0 ? 'You are' : 'Glint is', yours = tour.mistakes.filter(each => each.side === side);
       const whose = slip?.side === side ? yours.length > 1 ? `Your mistake ${yours.indexOf(slip) + 1} of ${yours.length}` : 'Your mistake' : 'Glint’s mistake';
