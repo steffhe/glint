@@ -61,6 +61,16 @@ test('a timer that ran out while Glint was closed is told once, with its time', 
   assert.deepEqual(again.done, []);
 });
 
+test('one you got a notification about is told without bells', t => {
+  const { page, later, rings } = browser(t);
+  page().timer.set(10 * minute);
+  later(15 * minute);
+  const { timer, done } = page();
+  timer.told = () => true;
+  t.mock.timers.tick(1000);
+  assert.deepEqual([done.length, rings.length], [1, 0]);
+});
+
 test('hours later it is told without bells', t => {
   const { page, later, rings } = browser(t);
   page().timer.set(10 * minute);
@@ -78,7 +88,7 @@ test('a Focus that ran out while Glint was closed is still a Focus when it is to
   assert.equal(focus.on, true);
   t.mock.timers.tick(1000);
   assert.equal(done.length, 1);
-  focus.check();
+  assert.equal(focus.finish(done[0]), 0);
   assert.deepEqual([focus.on, timer.length], [false, 5 * minute]);
 });
 

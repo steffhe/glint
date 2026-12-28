@@ -20,6 +20,7 @@ export const icons = {
   ...marks, ...doing,
   session: 'M7 7l5 5-5 5M13 17h5',
   computer: 'M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5zM9 20h6M12 16v4',
+  desk: 'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 21h8M12 17v4M9 9v2M15 9v2',
   play: shapes.play, pause: shapes.pause,
   plus: 'M12 6v12M6 12h12',
   timer: 'M12 6a7.5 7.5 0 1 0 0 15a7.5 7.5 0 0 0 0-15M12 10v4M10 2.5h4M18 6l1.5 1.5',
@@ -66,7 +67,7 @@ const ago = since => {
 
 // Everything a key can do. read() says how it looks right now, and press() is your tap. needs
 // names what has to be kept up to date while you see the key.
-export function kinds({ timer, focus, today, calendar, player, github, agents, open, night, alerts, talk, remind, visit, tell }) {
+export function kinds({ timer, focus, desk, today, calendar, player, github, agents, open, night, alerts, talk, remind, visit, tell }) {
   const board = (what, place, page, icon, label) => ({
     needs: what,
     read: () => {
@@ -109,22 +110,23 @@ export function kinds({ timer, focus, today, calendar, player, github, agents, o
   return {
     timer: {
       group: 'Everyday', name: 'Timer',
-      // While you focus, the timer is taken.
-      read: () => focus.on ? { icon: 'timer', label: 'Timer', detail: 'used by Focus', off: true } : ({ value: timer.text.textContent, label: timer.end || timer.fresh ? 'Timer' : 'Paused', on: Boolean(timer.end), level: timer.fresh ? 0 : timer.left / timer.length }),
-      press: () => focus.on ? open('clock', 0) : timer.end ? timer.pause() : timer.start()
+      // While you focus or rest, the timer is taken.
+      read: () => focus.busy ? { icon: 'timer', label: 'Timer', detail: 'used by Focus', off: true } : ({ value: timer.text.textContent, label: timer.end || timer.fresh ? 'Timer' : 'Paused', on: Boolean(timer.end), level: timer.fresh ? 0 : timer.left / timer.length }),
+      press: () => focus.busy ? open('clock', 0) : timer.end ? timer.pause() : timer.start()
     },
     focus: {
       group: 'Everyday', name: 'Focus',
-      read: ({ minutes = 25, list }) => focus.on ? { value: timer.text.textContent, label: 'Focus', on: true, level: timer.left / timer.length }
+      read: ({ minutes = 25, list }) => focus.busy ? { value: timer.text.textContent, label: focus.resting ? 'Break' : 'Focus', on: true, level: timer.left / timer.length }
         : { icon: 'focus', label: `Focus ${minutes} min`, ...list && { detail: `with ${list.name}` } },
-      press: ({ minutes = 25, list }) => {
-        if (focus.on) return focus.stop();
+      press: ({ minutes = 25, rest = 5, list }) => {
+        if (focus.busy) return void focus.stop();
         const music = Boolean(list && player.spotify.connected);
-        focus.start(minutes, music);
+        focus.start(minutes, music, rest);
         if (music) shuffle(list);
         night();
       }
     },
+    desk: { group: 'Everyday', name: 'Desk mode', read: () => ({ icon: 'desk', label: 'Desk mode' }), press: desk },
     night: { group: 'Everyday', name: 'Night mode', read: () => ({ icon: 'night', label: 'Night mode' }), press: night },
     alerts: {
       group: 'Everyday', name: 'Alerts on or off',

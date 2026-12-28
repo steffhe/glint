@@ -182,6 +182,7 @@
         <div><button class="shut">Close video</button><button class="next" hidden>Next in queue</button><a target="_blank" rel="noopener">Open in YouTube</a></div>
       </div>
       <div id="night" role="img" hidden><svg viewBox="0 0 344 114" aria-hidden="true"><circle cx="172" cy="42" r="8"/><circle cx="172" cy="78" r="8"/></svg><p hidden></p><p id="left" hidden></p></div>
+      <div id="desk" role="group" aria-label="What’s next" hidden><b></b><p hidden><b></b><span></span></p></div>
       <div id="loading" role="status">
         <svg><use href="#star"/></svg>
         <span>Waking Glint…</span>
@@ -224,6 +225,7 @@
           <button id="mic" aria-pressed="false" title="React to your voice (V)" disabled><svg><use href="#mic-icon"/></svg><span>Mic off</span></button>
           <button id="hey" aria-pressed="false" title="Start talking by saying “Hey Glint” (H)" disabled hidden><svg><use href="#hey-icon"/></svg><span>Hey Glint</span></button>
           <button id="motion" aria-pressed="true" disabled><svg><use href="#waves"/></svg><span>Motion on</span></button>
+          <button id="stand" aria-label="Desk mode" title="The face with a small clock, for a screen on your desk (K)" disabled><svg viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 21h8M12 17v4M9 9v2M15 9v2"/></svg><span>Desk</span></button>
           <button id="setup" title="Settings (,)" disabled><svg><use href="#sliders"/></svg><span>Settings</span></button>
         </div>
       </div>
@@ -439,6 +441,7 @@
       <p>Glint can still tell you things on this device, as notifications. Your Cloudflare Worker sends them.</p>
       <div class="kinds">
         <label class="switch"><input type="checkbox" name="reminder" checked> Reminders</label>
+        <label class="switch"><input type="checkbox" name="timer" checked> Timers, Focus and breaks</label>
         <label class="switch"><input type="checkbox" name="meeting" checked> Meetings</label>
         <label class="switch"><input type="checkbox" name="leave" checked> When to leave</label>
         <label class="switch"><input type="checkbox" name="build" checked> Failed builds</label>
@@ -541,6 +544,7 @@
       <label data-for="link">Name <input name="name" maxlength="60" pattern=".*\S.*" autocomplete="off" required></label>
       <label data-for="link">Web address <input name="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="vg.no" required></label>
       <label data-for="focus">Minutes <input name="minutes" type="number" inputmode="numeric" min="1" max="180" step="1" required></label>
+      <label data-for="focus">Minutes of break afterwards, or 0 <input name="rest" type="number" inputmode="numeric" min="0" max="60" step="1" required></label>
       <label data-for="build">Which build? <select name="which"></select></label>
       <label data-for="agent">Which session? <select name="seat"></select></label>
       <label data-for="playlist">Which playlist? <select name="list"></select></label>

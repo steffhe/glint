@@ -10,7 +10,7 @@ function clock(length = 5 * minute) {
   return {
     length, left: length, end: null, text: { textContent: '' },
     get fresh() { return !this.end && this.left === this.length; },
-    set(length) { this.length = this.left = length; this.end = Date.now() + length; },
+    set(length, from = Date.now()) { this.length = this.left = length; this.end = from + length; },
     reset(length = this.length) { this.end = null; this.length = this.left = length; }
   };
 }
@@ -30,6 +30,34 @@ test('Focus borrows the timer and gives your own time back', () => {
   again.check();
   assert.deepEqual([again.on, timer.length, timer.end], [false, 5 * minute, null]);
   assert.equal(new Focus(clock(), kept).on, false);
+});
+
+test('A Focus ends in a break, a long one after every fourth', () => {
+  const timer = clock(), kept = store(), focus = new Focus(timer, kept);
+  let now = Date.now();
+  const round = () => {
+    focus.start(25, false, 5);
+    assert.equal(focus.use, 'focus');
+    timer.reset();
+    const rest = focus.finish(now, now + minute);
+    assert.deepEqual([focus.use, focus.on, focus.busy, timer.end], ['break', false, true, now + rest * minute]);
+    // A reload in the middle of it.
+    assert.equal(new Focus(timer, kept).use, 'break');
+    timer.reset();
+    assert.equal(focus.finish(now), 0);
+    assert.deepEqual([focus.use, timer.length, timer.end], ['timer', 5 * minute, null]);
+    now += 35 * minute;
+    return rest;
+  };
+  assert.deepEqual([1, 2, 3, 4, 5].map(round), [5, 5, 5, 15, 5]);
+  // Away for hours, or after the break would have been over.
+  now += 300 * minute;
+  assert.equal(round(), 5);
+  focus.start(25, false, 5);
+  assert.equal(focus.finish(now, now + 6 * minute), 0);
+  assert.equal(focus.busy, false);
+  focus.start(25);
+  assert.equal(focus.finish(now, now), 0);
 });
 
 const all = kinds({});

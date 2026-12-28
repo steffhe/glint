@@ -8,7 +8,8 @@ const alike = (buffer, key) => Boolean(buffer) && new Uint8Array(buffer).join() 
 export class Push {
   on = false;  // Whether notifications reach this device now.
   #wanted = false;
-  #going = null;  // The departure you want to be told about, and the one the server knows.
+  #going = null;  // The departure and the timer you want to be told about, and what the server knows.
+  #timer = null;
   #known = '';
   #again = 0;
   #work = Promise.resolve();
@@ -37,7 +38,9 @@ export class Push {
   get kinds() {
     try {
       const saved = JSON.parse(localStorage.getItem(kindsKey));
-      if (Array.isArray(saved)) return saved;
+      if (Array.isArray(saved?.kinds)) return saved.kinds;
+      // Chosen before Glint could tell about timers.
+      if (Array.isArray(saved)) return saved.length ? [...saved, 'timer'] : saved;
     } catch { /* Everything. */ }
     return this.boxes.map(({ name }) => name);
   }
@@ -46,14 +49,21 @@ export class Push {
   tells(kind) { return this.on && this.kinds.includes(['soon', 'cancelled'].includes(kind) ? 'leave' : kind); }
 
   // Called every second. The server follows delays by itself, so it only needs to know which one it is.
-  follow(going) {
+  // timer is { end, use } while one runs.
+  follow(going, timer = null) {
     this.#going = going;
-    if (!this.on || this.#name === this.#known || Date.now() < this.#again) return;
-    this.#again = Date.now() + 60000;
-    this.#change();
+    this.#timer = timer;
+    const now = Date.now();
+    if (!this.on || this.#name === this.#known || now < this.#again) return;
+    // What you just set reaches the server at once. What fails waits a minute.
+    this.#again = now + 60000;
+    this.#change().then(problem => { if (!problem) this.#again = Date.now() + 5000; });
   }
 
-  get #name() { return this.#going ? `${this.#going.id} ${this.#going.walk}` : ''; }
+  get #name() {
+    const { id, walk } = this.#going ?? {}, { end, use } = this.#timer ?? {};
+    return [id, walk, end, use].join(' ');
+  }
 
   start() {
     if (!this.possible) return;
@@ -94,7 +104,7 @@ export class Push {
   async allow(passcode, kinds) {
     // Browsers only ask right after a tap, so this comes before anything else.
     if (await Notification.requestPermission() !== 'granted') return this.onNote('Without notifications, Glint only tells you things while it is open.');
-    localStorage.setItem(kindsKey, JSON.stringify(kinds));
+    localStorage.setItem(kindsKey, JSON.stringify({ kinds }));
     localStorage.setItem(stateKey, 'on');
     const problem = await this.#change(passcode);
     if (!problem) return this.onReady(kinds.length ? 'Glint now tells you things here when it is closed' : 'Glint only tells you things while it is open');
@@ -128,6 +138,9 @@ export class Push {
 
   async #join(passcode) {
     if (!passcode || Notification.permission !== 'granted') return 'Notifications are not allowed here.';
+    // It already has this device, so one question is enough.
+    const known = this.on && await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+    if (known) return this.#tell(passcode, known);
     const { key, wrong } = await this.#ask(passcode);
     if (wrong) return 'That passcode didn’t work.';
     localStorage.setItem(passcodeKey, passcode);
@@ -140,8 +153,13 @@ export class Push {
       subscription = null;
     }
     subscription ??= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+    await this.#tell(passcode, subscription);
+  }
+
+  async #tell(passcode, subscription) {
     const name = this.#name;
-    await this.#ask(passcode, { subscription, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, kinds: this.kinds, going: this.#going });
+    const { wrong } = await this.#ask(passcode, { subscription, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, kinds: this.kinds, going: this.#going, timer: this.#timer });
+    if (wrong) return 'That passcode didn’t work.';
     this.#known = name;
     this.on = true;
   }

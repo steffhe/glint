@@ -12,9 +12,9 @@ export class Timer {
   sloshSpeed = 0;
   time = 0;
 
-  constructor(panel, { onDone }) {
-    this.panel = panel;
-    this.onDone = onDone;
+  // told says whether you have already heard, from a notification, about one that ran out while Glint was closed.
+  constructor(panel, { onDone, told = () => false }) {
+    Object.assign(this, { panel, onDone, told });
     this.drop = panel.querySelector('.drop');
     this.note = panel.querySelector('p');
     this.text = this.drop.querySelector('span');
@@ -52,9 +52,11 @@ export class Timer {
     return { timer: this.end ? 'running' : this.fresh ? 'off' : 'paused', seconds_left: this.fresh ? 0 : Math.ceil((this.end ? this.end - Date.now() : this.left) / 1000) };
   }
 
-  set(length) {
+  // It may have begun a while ago.
+  set(length, from = Date.now()) {
     this.end = null;
-    this.length = this.left = Math.max(1000, length);
+    this.length = Math.max(1000, length);
+    this.left = this.length - (Date.now() - from);
     this.start();
   }
 
@@ -99,7 +101,8 @@ export class Timer {
       const { end } = this;
       this.reset();
       // Long afterwards, being told is enough.
-      if (Date.now() - end < 60 * minute) this.ring();
+      const late = Date.now() - end;
+      if (late < 5000 || late < 60 * minute && !this.told()) this.ring();
       this.onDone(end);
     } else this.count();
   }

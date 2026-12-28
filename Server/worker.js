@@ -404,9 +404,9 @@ export default {
     }
     if (pathname === '/push') {
       if (!env.SHARED) return reply(404, { error: 'missing' });
-      const { subscription, timeZone, kinds, going, remove } = ask;
+      const { subscription, timeZone, kinds, going, timer, remove } = ask;
       try {
-        const { key, problem } = await share(env, { push: { subscription, timeZone, kinds, going, remove } });
+        const { key, problem } = await share(env, { push: { subscription, timeZone, kinds, going, timer, remove } });
         return problem ? reply(400, { error: problem }) : reply(200, { key });
       } catch (error) {
         console.error('Notifications failed', error.message);

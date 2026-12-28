@@ -98,6 +98,11 @@ internal static class Checks
         Expect(Feeling.Dizzy, "Another tap cured it.");
         Rest(Companion.DizzyFor);
         Expect(Feeling.None, "Glint stayed dizzy.");
+        buddy.Feel(Feeling.Sleepy, now);
+        Rest(2);
+        Expect(Feeling.Sleepy, "Glint was not sleepy.");
+        Rest(1.1);
+        Expect(Feeling.None, "Glint stayed sleepy.");
         for (int i = 0; i < 8; i++) buddy.Tap(now += .7);
         Expect(Feeling.None, "Slow taps made Glint dizzy.");
 

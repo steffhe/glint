@@ -46,6 +46,15 @@ Every device has its own settings. `settings.js` shows them, while each part kee
 
 A mouse does the same with its button held down. During a conversation, only stroking has an effect, and it goes straight to the hearts.
 
+### Your day
+
+- **In the morning**, between 05:00 and 11:00, Glint is still sleepy the first time it sees you. It yawns and says good morning.
+- **When you come back** after three hours or more, it is happy to see you.
+- **Late at night**, from 23:00, its eyes get heavy when you leave it alone.
+- **When you tick off your last to-do**, it is proud, once a day.
+
+This only uses the clock, on your device. `day.js` decides when.
+
 ### The star
 
 One yellow star keeps Glint company, and it always has something to do:
@@ -63,7 +72,7 @@ With the motion off, it simply stands where it belongs.
 Swipe left or right on the face to go around a clock, Today, reminders and notes, music, YouTube, keys, GitHub, Glint's memory, chess, and Capshots. The dots below it, where the star shows the open page, and the arrow keys do the same. Choosing an expression or starting **Talk** brings the face back.
 
 - **Clock** follows your device's time zone and language, and always shows 24-hour time. Swipe up for a calendar with today marked, and use its arrows to see other months. Below it are [your own events](#your-calendars). Tap a day to list what comes from then on, and press + to [add an event](#new-events).
-- **Timer** is above the clock. Swipe down, set the minutes and tap the drop to start or pause it. It empties as time runs out, and then Glint looks surprised and rings. Keep the page open, because a phone may not ring from a closed page or with the screen off. If it runs out meanwhile, Glint tells you when it ended the next time you open the page. A paused timer waits for you, also after a reload.
+- **Timer** is above the clock. Swipe down, set the minutes and tap the drop to start or pause it. It empties as time runs out, and then Glint looks surprised and rings. A phone may not ring from a closed page or with the screen off, but it can show [a notification](#glint-as-an-app) instead. If the timer runs out meanwhile, Glint tells you when it ended the next time you open the page. A paused timer waits for you, also after a reload.
 - **Today** shows the weather, your next event and a to-do list. Tap a to-do to tick it off. There is room for three, and the button beside them shows all of them and adds new ones. The list is saved in your browser and [shared with your other devices](#your-devices). Swipe up for departures from your stop in Norway, which you choose by tapping the weather. Swipe down for trains from another station. Tap the stop's name above either list to choose the lines and directions you take, and how many minutes you need to get there. What leaves sooner than that is not shown. Its list shows only trains, so buses that replace them are left out.
 - **Reminders and notes** keeps what Glint should remember for you. Press + to add a reminder, which can repeat, or [ask Glint](#real-conversation). Tap the circle when it is done, or the text to change it. Swipe up for your notes. Both are saved in your browser and [shared with your other devices](#your-devices).
 - **Music** controls [Spotify](#spotify), or plays audio files you choose from your device. The files are never uploaded, and you choose them again after a reload. Swipe down for volume, shuffle, repeat and a sleep timer, and swipe up for your lists or files. The up and down arrow keys work too, here and on the clock.
@@ -111,6 +120,8 @@ Hold a key, or right-click it, to choose something else for it or to remove it. 
 
 **Focus** starts the timer, 25 minutes unless you change the key, and turns on night mode, which shows how many minutes are left. Reminders, failed builds and AI sessions wait until it is over, but meetings and the departure you asked for still come through. The key can also have a Spotify playlist, which starts with Focus and pauses when the time is up. Tap the key again to end it early; the music then plays on. Your own timer length comes back afterwards.
 
+A break of five minutes follows by itself, and fifteen after every fourth Focus in a row. Glint tells you when it is over. Tap the key to skip it. You choose another length with the key, or 0 for no break.
+
 What the keys show is only kept up to date while you look at them. `keys.js` lists the layouts and everything a key can do, `keypad.js` draws them and `focus.js` keeps track of Focus.
 
 ### AI coding sessions
@@ -154,6 +165,7 @@ On an Android phone, Glint can have its own icon and open without the browser's 
 Glint then sends [what it would have told you](#glint-speaks-up) as notifications when it is closed, and tapping one opens the view it is about. While you have Glint in front of you, it tells you itself instead.
 
 - **Reminders** come at the time you chose.
+- **Timers**, Focus and breaks come when they run out, on the device where you started them. The Worker is only told when that is.
 - **Meetings** come ten minutes before. The Worker reads [your calendars](#your-calendars) every ten minutes, so one you add shortly before it starts may come later.
 - **When to leave** follows the departure you tapped, also when it is delayed or cancelled.
 - **Failed builds** come within about five minutes, from [your GitHub](#your-github). Builds that had failed before you turned this on don't count.
@@ -163,7 +175,13 @@ The bell at the top turns the notifications on and off along with the rest. To c
 
 The Worker wakes up when something is due and sends it through the push service of your browser, which is Google's for Chrome. The text is encrypted, so only your device can read it. The service sees that a message comes from Glint's address, and when. The Worker keeps an address for each device, the departure you chose, your meetings for the next three hours and the keys for this in its storage, so there is nothing to set up. It only looks at your calendars and GitHub by itself while a device wants to know about them.
 
-The app is the same web page and keeps no copy of it, so it is always the latest version and needs a connection to open. Browsers may hold on to some files for ten minutes, so if Glint can't start right after an update, it fetches all of them again. `manifest.webmanifest` describes the app, `push.js` asks for permission, `sw.js` shows the notifications, `Server/notify.js` decides when to send one and `Server/push.js` sends it.
+The app is the same web page. With a connection it is always the latest version. Browsers may hold on to some files for ten minutes, so if Glint can't start right after an update, it fetches all of them again. `manifest.webmanifest` describes the app, `push.js` asks for permission, `sw.js` shows the notifications, `Server/notify.js` decides when to send one and `Server/push.js` sends it.
+
+### Without a connection
+
+Some seconds after Glint has started, it saves a copy of itself in your browser, about 15 MB. When there is no connection, or the site hasn't answered within five seconds, Glint opens from that copy. The face, clock, timers, reminders, notes, to-dos, chess and Capshots then work as usual, and changes are shared with your other devices once the connection is back. The weather, departures, calendars, Talk and Spotify need a connection.
+
+A copy only counts when every file in it is from the same version, so old and new never mix. After an update only the files that changed are fetched, and not at all if your phone is set to save data. `Browser/list-files.mjs` lists the files when the site is built, `offline.js` keeps the copy and `sw.js` opens it.
 
 ### Glint speaks up
 
@@ -201,6 +219,8 @@ To skip the pasting on your other devices, let the Worker you set up for [Talk](
 The app is limited to you and up to five people you add in the dashboard. Spotify asks you to log in again after 180 days.
 
 Your login is stored only in your browser and is sent only to Spotify. Glint asks what is playing only while the widget is in view, asks for your lists only while you look at them, and asks once before **Talk** so it can pause the music. Liked Songs and recent songs need permissions that Glint didn't ask for before, so an older login has to be approved once more. To disconnect, tap the song title and press **Disconnect Spotify**, which deletes the login. [Spotify's policy](https://developer.spotify.com/policy) doesn't allow voice control or AI assistants to control it, so **Talk** has no access to the music beyond pausing it.
+
+**Desk mode** is for an old phone or tablet that stands on your desk. Tap the star and then **Desk**, or press K. The face fills the screen and stays awake above a small clock, and about once a minute something shows beside it: when to leave, your next event or reminder, your to-dos or the weather. A running timer stays there. Everything wanders a few pixels, so that nothing burns into the screen. From 23:00 to 06:00 it turns into night mode when you have left it alone for two minutes. It comes back by itself when the page opens again, and you leave it like the face view. There is also a key for it on the [keypad](#keys). `desk.js` decides what shows.
 
 **Night mode**, the moon at the top, shows a dim clock with Glint asleep. It keeps the screen on where the browser allows it. Tap anywhere to wake Glint.
 

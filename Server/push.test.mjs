@@ -267,3 +267,25 @@ test('the next one is found however long ago it began', () => {
   assert.deepEqual(rings({ at: at('2026-12-25T16:00'), again: now + 10 * minute, repeat: 'daily' }, 0, now, oslo), { next: now + 10 * minute });
   assert.deepEqual(rings({ at: at('2026-12-25T12:00') }, 0, now, oslo), {});
 });
+
+test('a timer is told once when it ends, unless it is paused or changed first', async t => {
+  const cloud = await server(t, '2026-12-28T12:00'), mine = phone(), other = phone('other');
+  const run = (text, use) => cloud.join(mine, { timer: { end: at(text), use } });
+  await cloud.join(other, { timer: { end: at('2026-12-28T12:01') }, kinds: ['reminder'] });
+  await run('2026-12-28T12:10');
+  await cloud.until('2026-12-28T12:05');
+  await run('2026-12-28T12:20');
+  await cloud.until('2026-12-28T12:30');
+  await run('2026-12-28T12:40');
+  await cloud.join(mine);  // Paused.
+  await cloud.until('2026-12-28T12:50');
+  await run('2026-12-28T13:15', 'focus');
+  await cloud.until('2026-12-28T13:16');
+  await run('2026-12-28T13:20', 'break');
+  await cloud.until('2026-12-28T15:00');
+  assert.deepEqual(cloud.told(mine), ['12:20 Time’s up! | Your timer ended at 12:20',
+    '13:15 Well done! Time for a break | Your Focus ended at 13:15', '13:20 The break is over | It ended at 13:20']);
+  assert.equal(mine.read(cloud.sent[0].body).kind, 'timer');
+  await cloud.join(mine, { timer: { end: 'soon' } });
+  assert.equal(cloud.alarm, null);
+});
