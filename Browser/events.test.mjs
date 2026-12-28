@@ -80,3 +80,15 @@ test('a calendar that fails is reported and leaves the other in place', async t 
   assert.deepEqual(asked[0], ['https://voice.example/events', '{"passcode":"sparkle","calendar":"google"}']);
   assert.equal((await load({ google: good })).problem, undefined);
 });
+
+test('an event saved from here is shown until its calendar has it', async () => {
+  const start = new Date(2030, 0, 2, 10), end = new Date(2030, 0, 2, 11), day = [new Date(2030, 0, 2), new Date(2030, 0, 3)];
+  let text = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR';
+  const events = new Events(null, async name => name === 'google' ? text : null);
+  await events.refresh();
+  events.add({ title: 'Tannlege', start, end, allDay: false });
+  assert.deepEqual(events.between(...day), [{ title: 'Tannlege', start, end, allDay: false, calendar: 'google' }]);
+  text = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:20300102T100000\r\nDTEND:20300102T110000\r\nSUMMARY:Tannlege\r\nEND:VEVENT\r\nEND:VCALENDAR';
+  await events.refresh();
+  assert.equal(events.between(...day).length, 1);
+});

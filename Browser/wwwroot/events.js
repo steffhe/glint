@@ -10,6 +10,7 @@ export class EventsError extends Error {
 export class Events {
   calendars = [];  // One for each link: { name, single, repeating }.
   asked = 0;
+  added = [];  // Saved from here. The private link can take hours to have them.
 
   // open resolves to a calendar's text, or null if there is no such calendar.
   constructor(server, open = (name, passcode) => this.#open(name, passcode)) { Object.assign(this, { server, open }); }
@@ -93,6 +94,8 @@ export class Events {
     return { start: from, end: to, allDay, title: event.summary?.trim() || 'Busy' };
   }
 
+  add({ title, start, end, allDay }) { this.added.push({ title, start, end, allDay, until: Date.now() + 43200000 }); }
+
   // Everything that touches the time between two dates, in order.
   between(from, to) {
     const found = [];
@@ -109,6 +112,10 @@ export class Events {
           if (!moved?.has(start.getTime())) add(this.#entry(event, date));
         }
       }
+    }
+    for (const { until, ...entry } of this.added) {
+      const known = this.calendars.some(({ name, single }) => name === 'google' && single.some(({ title, start }) => title === entry.title && start.getTime() === entry.start.getTime()));
+      if (!known && until > Date.now() && entry.start < to && entry.end > from) found.push({ ...entry, calendar: 'google' });
     }
     return found.sort((a, b) => a.start - b.start || b.allDay - a.allDay);
   }

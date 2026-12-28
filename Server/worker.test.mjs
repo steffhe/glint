@@ -1,6 +1,7 @@
 // Run with: node --test Server/worker.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import worker, { Memory } from './worker.js';
 
 const site = 'https://steffhe.github.io';
@@ -133,6 +134,45 @@ test('a calendar needs the passcode, and its link stays secret', async t => {
     assert.equal(response.status, 502);
     assert.equal(text, '{"error":"calendar"}');
   }
+});
+
+test('an event goes to your own script, whose address stays secret', async t => {
+  const errors = t.mock.method(console, 'error', () => {});
+  const address = 'https://script.google.com/macros/s/AKfy-secret_1/exec', use = { ...env, GEMINI_API_KEY: '', GOOGLE_EVENTS: ` ${address}\n` };
+  const event = { title: 'Tannlege', place: '', allDay: false, start: '2026-12-31T09:00:00Z', end: '2026-12-31T10:00:00Z' };
+  const send = (body, options) => ask({ passcode: 'sparkle', ...body }, { path: 'event', use, google: () => Response.json({ saved: true }), ...options });
+  assert.equal((await send({ event }, { use: env })).text, '{"error":"missing"}');
+  assert.equal((await send({ passcode: 'wrong', event })).calls.length, 0);
+  const asked = await send({});
+  assert.equal(asked.text, '{"ready":true}');
+  assert.equal(asked.calls.length, 0);
+  const saved = await send({ event: { ...event, guests: 'all@example.com' } });
+  assert.equal(saved.text, '{"saved":true}');
+  assert.equal(saved.calls[0].url, address);
+  assert.deepEqual(JSON.parse(saved.calls[0].body), event);
+  for (const wrong of [{ ...event, title: ' ' }, { ...event, end: event.start }, { ...event, allDay: true }, { ...event, start: 'now' }, 'x', { ...event, place: 'x'.repeat(201) }]) {
+    const { response, calls } = await send({ event: wrong });
+    assert.equal(response.status, 400);
+    assert.equal(calls.length, 0);
+  }
+  for (const google of [() => new Response('<html>Sign in'), () => { throw new Error(address); }, () => Response.json({})])
+    assert.equal((await send({ event }, { google })).text, '{"error":"unsure"}');
+  const elsewhere = await send({ event }, { use: { ...use, GOOGLE_EVENTS: 'https://evil.example/exec' } });
+  assert.equal(elsewhere.text, '{"error":"script"}');
+  assert.equal(elsewhere.calls.length, 0);
+  assert.doesNotMatch(JSON.stringify(errors.mock.calls.map(call => call.arguments)), /AKfy/);
+});
+
+test('the script at Google adds what it is sent', async () => {
+  const made = [];
+  const calendar = { createEvent: (...all) => made.push(all), createAllDayEvent: (...all) => made.push(all) };
+  const script = new Function('CalendarApp', 'ContentService', `${await readFile(new URL('./google-events.gs', import.meta.url), 'utf8')}\nreturn doPost;`)(
+    { getDefaultCalendar: () => calendar }, { MimeType: {}, createTextOutput: text => ({ setMimeType: () => text }) });
+  const send = event => script({ postData: { contents: JSON.stringify(event) } });
+  assert.equal(send({ title: 'Kino', place: 'Oslo', allDay: false, start: '2026-12-31T19:00:00Z', end: '2026-12-31T21:00:00Z' }), '{"saved":true}');
+  send({ title: 'Hyttetur', place: '', allDay: true, start: '2026-12-31', end: '2027-01-03' });
+  assert.deepEqual(made, [['Kino', new Date('2026-12-31T19:00:00Z'), new Date('2026-12-31T21:00:00Z'), { location: 'Oslo' }],
+    ['Hyttetur', new Date(2026, 11, 31), new Date(2027, 0, 3), {}]]);
 });
 
 test('GitHub needs the passcode, and shows builds and pull requests', async t => {
