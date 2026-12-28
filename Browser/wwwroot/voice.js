@@ -217,20 +217,30 @@ export function voice({ go, timer, calendar, today, youtube, github, memory, not
       } else return { problem: 'There is no such action.' };
       return known();
     },
-    // Opens the form. Only a tap there, and Save in the calendar itself, makes it real.
-    plan_event: ({ action, ...about }) => {
+    // Opens the form. A tap there, or a yes after you have heard what it says, makes it real.
+    plan_event: async ({ action, ...about }) => {
       if (action === 'cancel') {
         planner.close();
         return { closed: true, note: 'Nothing was saved from here.' };
       }
+      if (action === 'save') {
+        if (!planner.dialog.open) return { problem: 'No form is open. Fill it in first.' };
+        if (!planner.direct) return { problem: 'You can not save it. Ask them to tap Google or Outlook.' };
+        // Nobody can hear the details and answer this fast.
+        if (Date.now() - planner.shown < 2000) return { problem: 'They have not said yes yet. Say what the form says, and ask.' };
+        const problem = await planner.save();
+        return problem ? { problem } : { saved: true };
+      }
       const { event: planned, problem } = plan(about);
       if (problem) return { problem };
+      await planner.look();
       calendar.pick(midnight(planned.start));
       go('clock', 3);
       planner.show(planned);
       return {
         form: { ...event(planned), ...planned.place && { place: planned.place } }, saved: false,
-        note: 'The form is on the screen, but nothing is saved yet. They check it, tap Google or Outlook, and press Save in the calendar that opens.'
+        note: planner.direct ? 'The form is on the screen, but nothing is saved yet. Say what it says and ask whether to save it in their Google calendar. For Outlook they tap Outlook.'
+          : 'The form is on the screen, but nothing is saved yet. They check it, tap Google or Outlook, and press Save in the calendar that opens.'
       };
     },
     change_note: ({ action, text }) => {

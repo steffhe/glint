@@ -10,7 +10,7 @@ import { share } from './shared.js';
 export { Shared } from './shared.js';
 import { github } from './github.js';
 import { youtube } from './youtube.js';
-import { linked, read } from './calendars.js';
+import { add, linked, read } from './calendars.js';
 import { agents, reportKey } from './agents.js';
 export { Agents } from './agents.js';
 
@@ -63,9 +63,10 @@ a time belongs on the to-do list. Words to keep, such as an idea or where someth
 change_note. A fact about the person goes in your memory instead.
 
 EVENTS. When they want something in their calendar, such as a meeting, an appointment or a trip, call plan_event.
-It fills in a form on the screen, and you cannot save it yourself. Say the title, day and time from the answer, and
-ask them to check the form and tap Google or Outlook, where they press Save. Never say that the event is added,
-saved or booked. Ask for the day or the time if it is missing, but not for the end or the place. If they correct
+It fills in a form on the screen. Say the title, day and time from the answer, and then do what its note says: ask
+whether to save it, or ask them to tap a button. Only call plan_event with save after they have heard the details and clearly said yes to
+saving, never in the same breath as filling it in, and only for their Google calendar. For work or Outlook they tap Outlook.
+Never say that the event is added, saved or booked before the tool has answered that it is saved. Ask for the day or the time if it is missing, but not for the end or the place. If they correct
 something while the form is open, call plan_event again with every detail. You cannot change or delete events, or
 invite people. If they want to be told something rather than to have it in the calendar, it is a reminder.
 
@@ -199,12 +200,12 @@ const actions = [
   },
   {
     name: 'plan_event',
-    description: 'Fills in a form for a new calendar event, which the person checks and saves in Google Calendar or Outlook. ' +
+    description: 'Fills in a form for a new calendar event, which the person checks before it is saved in Google Calendar or Outlook. ' +
       'Call it when they ask for something in their calendar. Call it again with every detail to correct the form.',
     parameters: {
       type: 'OBJECT',
       properties: {
-        action: { type: 'STRING', enum: ['fill', 'cancel'], description: 'cancel: closes the form, when they change their mind.' },
+        action: { type: 'STRING', enum: ['fill', 'save', 'cancel'], description: 'save: saves the open form in their Google calendar, only after a clear yes. It needs no other details. cancel: closes the form, when they change their mind.' },
         title: { type: 'STRING', description: 'What the event is, short and in the person\'s own language, such as "Tannlege".' },
         date: { type: 'STRING', description: 'As YYYY-MM-DD.' },
         time: { type: 'STRING', description: 'When it starts, on the 24-hour clock, as HH:MM. Leave it out for whole days.' },
@@ -371,6 +372,16 @@ export default {
     if (pathname === '/events') {
       const link = linked(env, calendar);
       return link ? events(link, headers, reply) : reply(404, { error: 'missing' });
+    }
+    // Without an event, it only says whether Glint can save one.
+    if (pathname === '/event') {
+      if (!env.GOOGLE_EVENTS) return reply(404, { error: 'missing' });
+      if (!ask.event) return reply(200, { ready: true });
+      const work = add(env.GOOGLE_EVENTS, ask.event);
+      // The page may close before Google has answered.
+      context?.waitUntil(work);
+      const problem = await work;
+      return problem ? reply(problem === 'form' ? 400 : 502, { error: problem }) : reply(200, { saved: true });
     }
     const timeZone = request.cf?.timezone;
     if (pathname === '/memory') {

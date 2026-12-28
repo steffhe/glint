@@ -179,6 +179,14 @@ export class Calendar {
     return row;
   }
 
+  // Shows an event that was just saved.
+  add(event) {
+    this.events.add(event);
+    this.dot();
+    this.pick(midnight(event.start));
+    this.onChange();
+  }
+
   connectKey() {
     const button = document.createElement('button');
     button.textContent = 'Connect calendars';

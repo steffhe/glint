@@ -577,7 +577,7 @@ dialog textarea{display:block;box-sizing:border-box;width:min(316px,calc(100vw -
 /* A new event has times, or a last day if it takes the whole day. */
 #plan label[hidden],#plan .pair:not(:has(label:not([hidden]))){display:none}
 #plan .pair{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
-#plan label{margin-top:0}#plan .switch{margin:4px 0}#plan .where{margin:14px 0 0}
+#plan label{margin-top:0}#plan .switch{margin:4px 0}#plan .where{margin:14px 0 0}#plan .bad{color:var(--gold)}
 dialog{max-height:calc(100dvh - 24px);overflow:auto}
 dialog ol{margin:0 0 16px;padding-left:20px;display:grid;gap:10px;font-size:14px;color:#d5e3f6}
 dialog a{color:var(--sky)}

@@ -210,7 +210,18 @@ Anyone with such a link can read that calendar, so never put it in the code. Bot
 
 Press + above your events, or ask Glint, such as "Put the dentist in my calendar on Friday at ten" or "Legg inn hyttetur fra fredag til søndag". Glint fills in a form with the title, day, times and place. Check it, then press **Google** or **Outlook**. That calendar opens in a new tab with the event filled in, and it is only added when you press **Save** there. You can also set guests, a repeat or another calendar there.
 
-The private links can only be read, so Glint can't save, change or delete events itself. In return, this needs no new access and works without connecting the calendars. You have to be signed in to the calendar in that browser. **Outlook** opens the version for work and school accounts. Glint looks at your calendars again when you come back, but Google and Microsoft can take a while to update the private links.
+Glint can't change or delete events. This needs no new access and works without connecting the calendars. You have to be signed in to the calendar in that browser. **Outlook** opens the version for work and school accounts. Glint looks at your calendars again when you come back, but Google and Microsoft can take a while to update the private links.
+
+#### Save from Glint
+
+With a small script in your own Google account, Glint saves the event itself: with **Save** in the form, or when you say yes in **Talk** after it has read the event to you. It is free and works for your personal Google calendar. Outlook still opens with the event filled in. To set it up once, on a computer:
+
+1. Open [script.google.com](https://script.google.com/home/projects/create) with the Google account that has your calendar. Replace what is there with [`Server/google-events.gs`](Server/google-events.gs), and save.
+2. Choose **allow** in the list of functions, press **Run**, and let it use your calendar. Google warns that it hasn't verified the app, because you just made it. Continue under **Advanced**.
+3. Press **Deploy**, **New deployment**, and choose the type **Web app**. Let it execute as **Me**, and give access to **Anyone**. Press **Deploy** and copy the web app's address, which ends in `/exec`.
+4. In the Worker's **Settings**, under **Variables and Secrets**, add the address as a secret named `GOOGLE_EVENTS`.
+
+Anyone with that address can add events to your calendar, but not read it, so treat it as a password. If it gets out, archive the deployment under **Manage deployments** and make a new one. The Worker sends the script only the title, place and times, and stores nothing. Google may show the event in the private link hours later, so Glint shows it by itself until then, or until you reload the page. If Google doesn't answer, Glint says that it doesn't know whether the event was saved, and lets you open it in Google Calendar instead.
 
 ### Your GitHub
 
@@ -282,7 +293,7 @@ Glint can also open its views and answer from them. For example:
 - "Set a timer for ten minutes", then "add two minutes", "pause it" or "stop it"
 - "Add milk to my list" or "Kryss av melk"
 - "Remind me to call mum at four", "Minn meg på å ta ut søpla hver mandag klokka åtte" or "Remind me again in ten minutes"
-- "Put the dentist in my calendar on Friday at ten" or "Legg inn hyttetur fra fredag til søndag", which [you save yourself](#new-events)
+- "Put the dentist in my calendar on Friday at ten" or "Legg inn hyttetur fra fredag til søndag", which [you confirm before it is saved](#new-events)
 - "Note that the key is under the mat" or "Hva har jeg notert?"
 - "Did my build pass?" or "Find videos about lava lamps"
 - "Remember that I like strong coffee", "Hva husker du om meg?" or "Glem at jeg liker kaffe"

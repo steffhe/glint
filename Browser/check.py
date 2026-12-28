@@ -40,6 +40,7 @@ class FakeGemini:
         self.spotify = None
         self.computer, self.sessions = False, []
         self.devices = []
+        self.saves, self.saved = None, []  # Glint can save events once saves is "saved", or an error.
         self.serve(page)
         page.route_web_socket(lambda url: url.startswith("wss://generativelanguage.googleapis.com/"), self.connect)
 
@@ -48,6 +49,7 @@ class FakeGemini:
         page.route(re.compile(r"/glint/(\?.*)?$"), self.page)
         page.route("https://voice.test/", self.token)
         page.route("https://voice.test/events", self.events)
+        page.route("https://voice.test/event", self.event)
         page.route("https://voice.test/github", self.github)
         page.route("https://voice.test/videos", self.videos)
         page.route("https://voice.test/memory", self.memory)
@@ -107,6 +109,21 @@ class FakeGemini:
             events.append(event(5, f"DTSTART:{self.meeting:%Y%m%dT%H%M%SZ}", "Designmøte"))
         route.fulfill(headers=cors, content_type="text/calendar; charset=utf-8", body="\r\n".join(
             ["BEGIN:VCALENDAR", "VERSION:2.0", *events, "END:VCALENDAR"]))
+
+    def event(self, route):
+        cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type"}
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=cors)
+        ask = json.loads(route.request.post_data)
+        assert ask["passcode"] == "sparkle"
+        if not self.saves:
+            return route.fulfill(status=404, headers=cors, json=dict(error="missing"))
+        if "event" not in ask:
+            return route.fulfill(headers=cors, json=dict(ready=True))
+        self.saved.append(ask["event"])
+        if self.saves != "saved":
+            return route.fulfill(status=502, headers=cors, json=dict(error=self.saves))
+        route.fulfill(headers=cors, json=dict(saved=True))
 
     def github(self, route):
         cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type"}
@@ -1082,7 +1099,7 @@ def views(page, name, press, touch, at):
     expect(page.locator("[aria-label=Departures] .stop").first).to_have_text("Departures · Oslo S")
 
 
-def planning(page, name, press):
+def planning(page, name, press, gemini):
     """A new event opens filled in in the calendar you choose, which here is only an address."""
     page.evaluate("window.opened = []; window.realOpen = window.open; window.open = url => { opened.push(url); return null; }; null")
     form, day = page.locator("#plan"), date.today() + timedelta(9)
@@ -1129,6 +1146,22 @@ def planning(page, name, press):
     press("#plan [value=cancel]")
     expect(form).to_be_hidden()
     assert page.evaluate("opened.length") == 2, page.evaluate("opened")
+    # With your own script at Google, one tap saves it. If that fails, the button opens Google Calendar instead.
+    gemini.saves = "unsure"
+    press(".agenda:not([inert]) .head button")
+    expect(page.locator("#plan [value=google]")).to_have_text("Save")
+    field("title").fill("Kaffe med Ola")
+    field("date").fill(date.today().isoformat())
+    field("time").fill("23:00")
+    field("end").fill("23:58")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-save-event.png")
+    press("#plan [value=google]")
+    expect(page.locator("#plan .bad")).to_contain_text("may or may not be saved")
+    page.screenshot(path=f"screens/{name}-save-event-failed.png")
+    press("#plan [value=google]")
+    expect(form).to_be_hidden()
+    assert page.evaluate("opened.length") == 3 and opened()["text"] == ["Kaffe med Ola"]
     page.evaluate("window.open = realOpen; null")
 
 
@@ -1347,7 +1380,7 @@ def widgets(page, name, press, gemini):
     expect(rows.nth(3)).to_have_text(re.compile("18:00Trening$"))
     page.wait_for_timeout(700)
     page.screenshot(path=f"screens/{name}-events.png")
-    planning(page, name, press)
+    planning(page, name, press, gemini)
     swipe(page, -1, touch, vertical=True)
     level(page, 4, "clock")
     for _ in range(2):
@@ -1861,6 +1894,18 @@ def by_voice(page, name, press, gemini):
     page.screenshot(path=f"screens/{name}-ask-event.png")
     call("plan_event", action="cancel")
     expect(page.locator("#plan")).to_be_hidden()
+    # With your own script at Google, a yes saves it, but not before you can have heard what it is.
+    gemini.saves = "saved"
+    assert "ask whether" in call("plan_event", action="fill", title="Frisør", date=ahead.isoformat(), time="07:00")["note"]
+    assert "not said yes" in call("plan_event", action="save")["problem"]
+    page.wait_for_timeout(2100)
+    assert call("plan_event", action="save") == dict(saved=True)
+    expect(page.locator("#plan")).to_be_hidden()
+    assert gemini.saved[-1]["title"] == "Frisør" and gemini.saved[-1]["start"].endswith("00Z"), gemini.saved
+    # It is in the list right away, although the private link doesn't have it yet.
+    expect(page.locator(".agenda .event").first).to_contain_text("Frisør")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-saved-event.png")
     assert "time" in call("change_reminder", action="add", text="Ringe pappa")["problem"]
     assert "Ringe pappa" not in str(call("change_reminder", action="delete", text="pappa"))
     assert call("change_note", action="add", text="Wifi-ruteren står i boden") == dict(saved=True)
