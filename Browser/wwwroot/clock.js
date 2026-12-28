@@ -50,7 +50,8 @@ export class Clock {
         digit.moving = true;
       });
       this.date.textContent = this.day.format(now);
-      this.root.setAttribute('aria-label', `${hour.format(now)}, ${this.date.textContent}`);
+      this.label = `${hour.format(now)}, ${this.date.textContent}`;
+      this.root.setAttribute('aria-label', this.label);
     }
     for (const digit of this.digits) if (digit.moving) this.bend(digit, dt, reduced);
     const beat = reduced ? 0 : Math.sin(now.getMilliseconds() / 1000 * 2 * Math.PI);

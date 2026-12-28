@@ -176,7 +176,7 @@ dialog .todos:empty{display:none}
 dialog .todos button{height:auto;min-height:44px;gap:10px;padding:6px 12px!important;border-radius:14px;font-size:15px}
 dialog .todos i{width:18px;height:18px;border:2px solid #9caec3}
 .board{gap:max(4px,calc(1.4*var(--u)))}
-.board .stop{min-height:0;height:max(28px,calc(7*var(--u)));max-width:calc(62*var(--u));background:none;border:0;color:var(--gold);font-size:max(16px,calc(4.8*var(--u)));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board .stop{display:block;min-height:0;height:max(28px,calc(7*var(--u)));max-width:calc(62*var(--u));background:none;border:0;color:var(--gold);font-size:max(16px,calc(4.8*var(--u)));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grid{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,calc(3*var(--u)));grid-auto-columns:calc(3*var(--u));gap:calc(.7*var(--u))}
 .grid i{border-radius:calc(1*var(--u));background:#1b2636}
 .grid [data-level="1"]{background:#2c5069}.grid [data-level="2"]{background:#42799b}.grid [data-level="3"]{background:#73b0d4}.grid [data-level="4"]{background:var(--sky)}
@@ -274,7 +274,7 @@ body:not(.still) .squares button:active{scale:none}
 button.call{min-height:max(30px,calc(7.4*var(--u)))!important;justify-content:flex-start;background:none;border:0;color:inherit;font-weight:500;text-align:left}
 .call[aria-pressed=true]{box-shadow:0 0 0 calc(1.2*var(--u)) #20374a;background:#20374a}
 .call b{flex:none;min-width:calc(9*var(--u));padding:calc(.5*var(--u)) calc(1.2*var(--u));border-radius:calc(2*var(--u));background:#ff8fb0;color:var(--ink);text-align:center;font-size:.9em}
-.call [data-mode=metro]{background:var(--gold)}.call [data-mode=tram]{background:var(--sky)}.call [data-mode=rail]{background:#b9e6a1}.call [data-mode=water]{background:#8fb8ff}
+:is(.call,.ways) [data-mode=metro]{background:var(--gold)}:is(.call,.ways) [data-mode=tram]{background:var(--sky)}:is(.call,.ways) [data-mode=rail]{background:#b9e6a1}:is(.call,.ways) [data-mode=water]{background:#8fb8ff}
 .call span:nth-of-type(1){flex:1;overflow:hidden;text-overflow:ellipsis}
 .call span:nth-of-type(2){color:#9caec3;font-variant-numeric:tabular-nums}
 .call .live{color:var(--sky)!important}
@@ -282,6 +282,13 @@ button.call{min-height:max(30px,calc(7.4*var(--u)))!important;justify-content:fl
 .cancelled span:nth-of-type(2){color:#ff8fb0!important}
 .results{display:grid;gap:6px;margin-top:10px}
 .results button{justify-content:flex-start;text-align:left}
+.ways{display:grid;max-height:min(300px,32dvh);overflow-y:auto;overscroll-behavior:contain}
+.ways p{margin:8px 0}
+.ways b{flex:none;min-width:44px;padding:3px 6px;border-radius:8px;background:#ff8fb0;color:var(--ink);text-align:center}
+.ways input{flex:none}
+dialog .ways label+label{margin-top:0}
+#lines-here p{margin:12px 0 4px}
+#lines-here .actions button{padding:0 6px;white-space:nowrap}
 .credit{margin:14px 0 0;font-size:12px}
 /* What Glint says gets a strip of its own under the face and the views, so it never covers them. */
 body.talking.subtitled:not(.writing){--words:66px}
@@ -379,6 +386,7 @@ body.seeing #screen{width:38%;height:calc(100% - var(--strip));margin:0}
 #night{pointer-events:none;position:absolute;inset:auto 0 max(9%,calc(50% - 37vw));display:grid;place-items:center}
 #night svg{width:min(44vw,56vh);height:auto;overflow:visible;stroke:#a7cbe2;stroke-width:13}
 #night circle{fill:#a7cbe2;stroke:none}
+#left{margin:12px 0 0;color:#a7cbe2;font-size:clamp(17px,4.4vmin,30px);font-weight:600;font-variant-numeric:tabular-nums}
 .night #stage{filter:brightness(.42)}
 .night #visor{transform:translateY(-12%) scale(.74)}
 .night footer{display:none!important}

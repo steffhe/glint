@@ -3,7 +3,7 @@
 // Shared Durable Object and sleeps until something is due. What it looks up elsewhere is only looked up
 // for as long as a device wants it. Browser/wwwroot/push.js and sw.js are the other half.
 import { Events } from '../Browser/wwwroot/events.js';
-import { departures } from '../Browser/wwwroot/travel.js';
+import { departures, isLine } from '../Browser/wwwroot/travel.js';
 import { tools } from '../Browser/wwwroot/agents.js';
 import { agents } from './agents.js';
 import { linked, read } from './calendars.js';
@@ -21,9 +21,9 @@ const brief = value => typeof value === 'string' ? value.slice(0, 200) : '';
 
 // The departure you chose. The stop ends up in a question to Entur, so it has to look like one.
 function departure(going) {
-  const { id, at, walk, stop, trains, line, to, cancelled } = going ?? {};
+  const { id, at, walk, stop, trains, line, lineId, to, cancelled } = going ?? {};
   if (typeof id !== 'string' || id.length > 200 || !Number.isFinite(at) || !(walk >= 0 && walk <= 180) || !/^NSR:StopPlace:\d+$/.test(stop?.id)) return null;
-  return { id, at, walk, stop: { id: stop.id }, trains: trains === true, line: brief(line), to: brief(to), cancelled: cancelled === true };
+  return { id, at, walk, stop: { id: stop.id }, trains: trains === true, line: brief(line), ...isLine(lineId) && { lineId }, to: brief(to), cancelled: cancelled === true };
 }
 
 // What a notification says, with times as the clock shows them where the device is.
@@ -235,7 +235,7 @@ export class Notifier {
     await Promise.all(devices.map(async ({ endpoint, kinds, going }) => {
       if (!going || !kinds.includes('leave') || now < going.look || now >= going.at) return;
       try {
-        heard.set(endpoint, (await departures(going.stop, going.trains)).find(({ id }) => id === going.id));
+        heard.set(endpoint, (await departures(going.stop, going.trains, { lines: going.lineId ? [going.lineId] : [] })).find(({ id }) => id === going.id));
       } catch (error) {
         console.error('Entur failed', error.message);
         heard.set(endpoint, null);

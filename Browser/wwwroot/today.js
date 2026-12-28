@@ -1,7 +1,7 @@
 import { Pager } from './pager.js';
 import { hour } from './clock.js';
 import { grow } from './liquid.js';
-import { findStops, departures, weather, summary } from './travel.js';
+import { findStops, departures, ways, isLine, weather, summary } from './travel.js';
 
 const todoKey = 'glint-todo', stopKey = 'glint-stop', stationKey = 'glint-station', goingKey = 'glint-going', walkKey = 'glint-walk';
 const minute = 60000;
@@ -24,13 +24,14 @@ export class Today {
   callsAt = 0;
   trainsAt = 0;
   loading = {};
+  failed = new Set();  // What didn't answer last time: 'weather', 'calls' or 'trains'.
   busy = 0;  // How much is on its way that you haven't seen before.
   going = null;  // The departure Glint reminds you of.
   goingAt = 0;
 
   // next returns { event } from the calendar, or { connect } if there is none yet.
-  constructor(root, stage, { stopDialog, todoDialog, goDialog, next, enabled, onNote, onGoing, onDone }) {
-    Object.assign(this, { root, stopDialog, todoDialog, goDialog, next, onNote, onGoing, onDone, levels: root.querySelector('.levels') });
+  constructor(root, stage, { stopDialog, linesDialog, todoDialog, goDialog, next, enabled, onNote, onGoing, onDone }) {
+    Object.assign(this, { root, stopDialog, linesDialog, todoDialog, goDialog, next, onNote, onGoing, onDone, levels: root.querySelector('.levels') });
     this.panel = root.querySelector('#overview');
     this.sky = root.querySelector('.sky');
     this.upcoming = root.querySelector('.upcoming');
@@ -39,7 +40,8 @@ export class Today {
     this.short = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
     const saved = key => {
       const stop = read(key);
-      return /^NSR:StopPlace:\d+$/.test(stop?.id) ? stop : null;
+      if (!/^NSR:StopPlace:\d+$/.test(stop?.id)) return null;
+      return { ...stop, ways: (Array.isArray(stop.ways) ? stop.ways : []).filter(way => isLine(way?.id)) };
     };
     this.restore();
     this.stop = saved(stopKey);
@@ -57,6 +59,10 @@ export class Today {
     const going = read(goingKey);
     if (going?.at > Date.now() && /^NSR:StopPlace:\d+$/.test(going.stop?.id)) this.going = going;
     this.search();
+    linesDialog.querySelector('form').onsubmit = e => {
+      if (e.submitter?.value === 'save') this.choose();
+      else if (e.submitter?.value === 'another') this.chooseStop(this.choosing);
+    };
     this.pager = new Pager(stage, {
       axis: 'y', size: () => root.clientHeight, enabled, pages: [this.panel], dots: [make('i')], onPage: () => {
         this.look();
@@ -110,12 +116,53 @@ export class Today {
     this.stopDialog.showModal();
   }
 
+  // Lines and directions at the stop you have, and how long you need to get there.
+  async chooseLines(trains) {
+    const { linesDialog } = this, place = trains ? this.station : this.stop, list = linesDialog.querySelector('.ways'), turn = this.asking = {};
+    this.choosing = trains;
+    this.offered = null;
+    linesDialog.querySelector('h2').textContent = place.name;
+    linesDialog.querySelector('[type=number]').value = read(walkKey)?.[place.id] ?? '';
+    linesDialog.querySelector('[value=another]').textContent = trains ? 'Another station' : 'Another stop';
+    list.replaceChildren(make('p', '', 'Finding the lines…'));
+    linesDialog.showModal();
+    let found;
+    try { found = await ways(place, trains); } catch (error) { console.warn('Lines', error); }
+    if (turn !== this.asking || !linesDialog.open) return;
+    if (!found) return list.replaceChildren(make('p', '', 'Couldn’t reach Entur. Try again in a moment.'));
+    const same = (a, b) => a.id === b.id && a.direction === b.direction && (a.direction || a.to === b.to), chosen = place.ways ?? [];
+    // One you chose stays, also on a day it doesn't run.
+    this.offered = [...found, ...chosen.filter(way => !found.some(each => same(way, each)))].map(way => {
+      const row = make('label', 'switch'), box = Object.assign(make('input'), { type: 'checkbox', checked: chosen.some(each => same(way, each)) }), badge = make('b', '', way.line);
+      badge.dataset.mode = way.mode;
+      row.append(box, badge, make('span', '', way.to));
+      return { way, box, row };
+    });
+    list.replaceChildren(...this.offered.length ? this.offered.map(({ row }) => row) : [make('p', '', 'Nothing leaves from here in the next day.')]);
+  }
+
+  choose() {
+    const trains = this.choosing, name = trains ? 'station' : 'stop', what = trains ? 'trains' : 'calls', walk = this.linesDialog.querySelector('[type=number]').valueAsNumber;
+    this.walks(this[name], Number.isNaN(walk) ? undefined : walk);
+    if (this.offered) this[name] = { ...this[name], ways: this.offered.filter(({ box }) => box.checked).map(({ way }) => way) };
+    localStorage.setItem(trains ? stationKey : stopKey, JSON.stringify(this[name]));
+    this[what] = null;
+    this[`${what}At`] = 0;
+    this.board();
+    this.look();
+  }
+
+  // How many minutes you need to get to a place. What leaves sooner isn't shown.
+  walks({ id }, minutes) { localStorage.setItem(walkKey, JSON.stringify({ ...read(walkKey), [id]: minutes })); }
+  walk(place) { return Math.max(0, Math.min(180, Number(read(walkKey)?.[place?.id]) || 0)); }
+
   use(stop) {
     if (this.choosing) {
       this.station = stop;
       localStorage.setItem(stationKey, JSON.stringify(stop));
       this.trains = null;
       this.trainsAt = 0;
+      this.failed.delete('trains');
       this.board();
       this.look();
       return;
@@ -124,6 +171,8 @@ export class Today {
     localStorage.setItem(stopKey, JSON.stringify(stop));
     this.hours = this.calls = null;
     this.weatherAt = this.callsAt = 0;
+    this.failed.delete('weather');
+    this.failed.delete('calls');
     this.show();
     this.board();
     this.look();
@@ -164,10 +213,12 @@ export class Today {
     goDialog.showModal();
   }
 
-  remind({ id, at, line, to, cancelled, stop, trains }, walk) {
-    localStorage.setItem(walkKey, JSON.stringify({ ...read(walkKey), [stop.id]: walk }));
+  remind({ id, at, line, lineId, mode, to, cancelled, stop, trains }, walk) {
+    this.walks(stop, walk);
+    // The list now begins with what you can reach.
+    this[trains ? 'trainsAt' : 'callsAt'] = 0;
     this.goingAt = Date.now() + minute;
-    this.go({ id, at: at.getTime(), line, to, cancelled, stop, trains, walk });
+    this.go({ id, at: at.getTime(), line, lineId, mode, to, cancelled, stop, trains, walk });
     this.onGoing();
   }
 
@@ -176,7 +227,7 @@ export class Today {
     const { going } = this;
     this.goingAt = Date.now() + (going.at - going.walk * minute - Date.now() < 60 * minute ? 1 : 10) * minute;
     try {
-      this.heed(going, await departures(going.stop, going.trains));
+      this.heed(going, await departures(going.stop, going.trains, { lines: going.lineId ? [going.lineId] : [] }));
     } catch (error) {
       console.warn('Reminder', error);
     }
@@ -207,12 +258,14 @@ export class Today {
       if (what === 'weather') {
         const { hours, expires } = await weather(stop);
         if (stop !== this.stop) return;
+        this.failed.delete(what);
         this.hours = hours;
         this.weatherAt = Math.max(expires || 0, Date.now() + 10 * minute);
         this.show();
       } else {
-        const calls = await departures(stop, what === 'trains');
+        const calls = await departures(stop, what === 'trains', { after: this.walk(stop), chosen: stop.ways });
         if (stop !== this[place]) return;
+        this.failed.delete(what);
         this[what] = calls;
         if (this.going) this.heed(this.going, calls);
         this[`${what}At`] = Date.now() + 30000;
@@ -222,6 +275,10 @@ export class Today {
       this.onNote();
     } catch (error) {
       console.warn(what, error);
+      if (stop !== this[place]) return;
+      this.failed.add(what);
+      if (what === 'weather') this.show();
+      else this.board();
       this.onNote(what === 'weather' ? 'Couldn’t get the weather.' : 'Couldn’t get the departures.');
     } finally {
       if (first) this.busy--;
@@ -237,7 +294,7 @@ export class Today {
     } else if (!this.hours) {
       this.sky.dataset.parts = 'cloud';
       degrees.textContent = '–°';
-      words.textContent = this.stop.name;
+      words.textContent = this.failed.has('weather') ? 'Couldn’t get\nthe weather' : this.stop.name;
     } else {
       const { temperature, high, low, parts, text } = summary(this.hours);
       this.sky.dataset.parts = parts.join(' ');
@@ -353,11 +410,16 @@ export class Today {
 
   // The pages with departures: one with trains, and one or two from your stop.
   board() {
-    const now = Date.now(), coming = calls => (calls ?? []).filter(({ at }) => at > now - 30000);
-    const calls = coming(this.calls).slice(0, 2 * perPage), pages = [];
+    const now = Date.now(), { going } = this, coming = (calls, place, trains) => {
+      const after = now + this.walk(place) * minute, found = (calls ?? []).filter(({ id, at }) => id !== going?.id && at > after - 30000);
+      // The one you wait for stays until it has left, so you can still remove it.
+      const mine = going && going.stop.id === place?.id && Boolean(going.trains) === trains && going.at > now - 30000;
+      return mine ? [calls?.find(({ id }) => id === going.id) ?? { ...going, at: new Date(going.at) }, ...found].sort((a, b) => a.at - b.at) : found;
+    };
+    const calls = coming(this.calls, this.stop, false).slice(0, 2 * perPage), pages = [];
     for (let i = 0; i < Math.max(1, calls.length); i += perPage)
       pages.push(this.departures(this.stop, this.calls, calls.slice(i, i + perPage), false, now));
-    const trains = this.departures(this.station, this.trains, coming(this.trains).slice(0, perPage), true, now);
+    const trains = this.departures(this.station, this.trains, coming(this.trains, this.station, true).slice(0, perPage), true, now);
     this.root.querySelectorAll('.board').forEach(page => page.remove());
     this.panel.before(trains);
     this.levels.before(...pages);
@@ -367,14 +429,14 @@ export class Today {
   }
 
   departures(place, known, calls, trains, now) {
-    const kind = trains ? 'Trains' : 'Departures', page = make('div', 'panel board');
-    const stop = make('button', 'stop', place ? `${kind} · ${place.name}` : trains ? 'Choose your train station' : 'Choose your stop');
-    stop.title = place?.name ?? '';
+    const kind = trains ? 'Trains' : 'Departures', page = make('div', 'panel board'), walk = this.walk(place);
+    const stop = make('button', 'stop', place ? `${walk ? `In ${walk}+ min` : kind} · ${place.name}` : trains ? 'Choose your train station' : 'Choose your stop');
+    stop.title = place ? `${place.name}: choose lines, or another ${trains ? 'station' : 'stop'}` : '';
     page.setAttribute('role', 'group');
     page.setAttribute('aria-label', kind);
-    stop.onclick = () => this.chooseStop(trains);
+    stop.onclick = () => place ? this.chooseLines(trains) : this.chooseStop(trains);
     page.append(stop, ...calls.map(call => this.row(call, now, place, trains)));
-    if (place && !calls.length) page.append(make('p', '', !known ? 'Finding departures…' : trains ? 'No trains in the next day' : 'No departures today'));
+    if (place && !calls.length) page.append(make('p', '', this.failed.has(trains ? 'trains' : 'calls') ? 'Couldn’t reach Entur right now' : !known ? 'Finding departures…' : trains ? 'No trains in the next day' : 'No departures today'));
     return page;
   }
 

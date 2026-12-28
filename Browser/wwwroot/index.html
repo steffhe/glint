@@ -163,7 +163,7 @@
         <div class="tube"></div>
         <div><button>Close video</button><a target="_blank" rel="noopener">Open in YouTube</a></div>
       </div>
-      <div id="night" role="img" hidden><svg viewBox="0 0 344 114" aria-hidden="true"><circle cx="172" cy="42" r="8"/><circle cx="172" cy="78" r="8"/></svg><p hidden></p></div>
+      <div id="night" role="img" hidden><svg viewBox="0 0 344 114" aria-hidden="true"><circle cx="172" cy="42" r="8"/><circle cx="172" cy="78" r="8"/></svg><p hidden></p><p id="left" hidden></p></div>
       <div id="loading" role="status">
         <svg><use href="#star"/></svg>
         <span>Waking Glint…</span>
@@ -296,6 +296,19 @@
       <div class="results" aria-live="polite"></div>
       <p class="credit">Departures from <a href="https://entur.no/" target="_blank" rel="noopener">Entur</a> (<a href="https://data.norge.no/nlod/en/2.0" target="_blank" rel="noopener">NLOD</a>). Weather near the stop from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), rounded.</p>
       <div class="actions"><button type="submit" value="cancel">Cancel</button></div>
+    </form>
+  </dialog>
+  <dialog id="lines-here" aria-labelledby="lines-title">
+    <form method="dialog">
+      <h2 id="lines-title"></h2>
+      <label>Minutes you need to get there <input type="number" inputmode="numeric" min="0" max="180" step="1" placeholder="0"></label>
+      <p>What leaves sooner is not shown. Tick the lines you take, or none to see them all.</p>
+      <div class="ways" aria-live="polite"></div>
+      <div class="actions">
+        <button type="submit" value="save" class="primary">Done</button>
+        <button type="submit" value="another" formnovalidate>Another stop</button>
+        <button type="submit" value="cancel" formnovalidate>Cancel</button>
+      </div>
     </form>
   </dialog>
   <dialog id="go" aria-labelledby="go-title">

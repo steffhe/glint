@@ -553,7 +553,7 @@ class FakeTravel:
 
     def __init__(self, page):
         self.cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"}
-        self.asked, self.began, self.late = [], datetime.now(timezone.utc), 0
+        self.asked, self.began, self.late, self.down = [], datetime.now(timezone.utc), 0, False
         page.route("https://api.entur.io/**", self.entur)
         page.route("https://api.met.no/**", self.weather)
 
@@ -567,18 +567,25 @@ class FakeTravel:
             return route.fulfill(headers=self.cors, json=dict(features=[dict(
                 properties=dict(id=f"NSR:StopPlace:{number}", names=dict(default=stop, display=f"{stop}, Oslo")),
                 geometry=dict(coordinates=[10.75123, 59.91187]))]))
-        self.asked.append(json.loads(request.post_data)["query"])
+        query = json.loads(request.post_data)["query"]
+        if self.down:
+            return route.abort()
+        self.asked.append(query)
         trains = "whiteListedModes: [rail]" in self.asked[-1]
         call = lambda minutes, line, mode, to, **more: dict(
             aimedDepartureTime=(self.began + timedelta(minutes=minutes)).isoformat(),
             expectedDepartureTime=(datetime.now(timezone.utc) + timedelta(minutes=minutes + self.late, seconds=20)).isoformat(),
             realtime=True, cancellation=False, destinationDisplay=dict(frontText=to),
-            serviceJourney=dict(id=f"NSB:ServiceJourney:{line}", line=dict(publicCode=line, transportMode=mode))) | more
+            serviceJourney=dict(id=f"NSB:ServiceJourney:{line}", journeyPattern=dict(directionType="unknown" if mode == "rail" else "outbound"),
+                                line=dict(id=f"RUT:Line:{line}", publicCode=line, transportMode=mode))) | more
+        start = re.search(r'startTime: "([^"]+)"', query)
+        chosen = lambda call: "whiteListed:" not in query or f'"{call["serviceJourney"]["line"]["id"]}"' in query
         route.fulfill(headers=self.cors, json=dict(data=dict(stopPlace=dict(estimatedCalls=[call for call in [
             call(0, "5", "metro", "Ringen via Majorstuen"), call(4, "17", "tram", "Grefsen"),
             call(6, "31", "bus", "Tonsenhagen", cancellation=True), call(95, "L2", "rail", "Ski", realtime=False),
             call(100, "B1", "water", "Nesoddtangen")]
-            if not trains or call["serviceJourney"]["line"]["transportMode"] == "rail"]))))
+            if (not trains or call["serviceJourney"]["line"]["transportMode"] == "rail") and chosen(call)
+                and (not start or datetime.fromisoformat(call["expectedDepartureTime"]) >= datetime.fromisoformat(start[1].replace("Z", "+00:00")))]))))
 
     def weather(self, route):
         assert route.request.url.endswith("?lat=59.91&lon=10.75"), route.request.url
@@ -627,6 +634,7 @@ def keypad(page, name, press, touch, at):
     expect(everyday.nth(1)).to_have_text("Focus 30 min")
     press(key(2))
     expect(page.locator("#night")).to_be_visible()
+    expect(page.locator("#left")).to_have_text("30 min left")
     press("#touch")
     expect(page.locator("#night")).to_be_hidden()
     press('#pages [aria-label="Keys"]')
@@ -842,7 +850,42 @@ def views(page, name, press, touch, at):
     title = page.locator("[aria-label=Trains] .stop")
     expect(title).to_have_text("Trains · Oslo S")
     expect(page.locator("[aria-label=Departures] .stop")).to_have_text(["Departures · Jernbanetorget"] * 2)
+    # The lines you take, and what you can't reach in time is left out.
     press(".board:not([inert]) .stop")
+    ways = page.locator("#lines-here .ways label")
+    expect(ways).to_have_count(5)
+    press("#lines-here .ways label >> text=Grefsen")
+    press("#lines-here .ways label >> text=Nesoddtangen")
+    page.wait_for_timeout(500)
+    page.screenshot(path=f"screens/{name}-lines.png")
+    press("#lines-here [value=save]")
+    expect(calls).to_have_count(2)
+    expect(calls.nth(0)).to_have_text("17Grefsen4 min")
+    press(".board:not([inert]) .stop")
+    expect(ways.nth(0)).to_be_visible()
+    expect(page.locator("#lines-here .ways :checked")).to_have_count(2)
+    page.locator("#lines-here [type=number]").fill("12")
+    press("#lines-here [value=save]")
+    expect(calls).to_have_count(1)
+    expect(calls).to_contain_text("Nesoddtangen")
+    expect(page.locator("[aria-label=Departures] .stop")).to_have_text("In 12+ min · Jernbanetorget")
+    assert page.locator("[aria-label=Departures] .stop").evaluate("e => e.scrollWidth <= e.clientWidth")
+    # Without an answer, it doesn't look as if it is still asking.
+    travel.down = True
+    press(".board:not([inert]) .stop")
+    expect(page.locator("#lines-here .ways")).to_contain_text("Couldn’t reach Entur")
+    press("#lines-here [value=save]")
+    expect(page.locator("[aria-label=Departures] p")).to_have_text("Couldn’t reach Entur right now")
+    travel.down = False
+    press(".board:not([inert]) .stop")
+    expect(ways).to_have_count(5)
+    page.locator("#lines-here [type=number]").fill("")
+    press("#lines-here .ways label >> text=Grefsen")
+    press("#lines-here .ways label >> text=Nesoddtangen")
+    press("#lines-here [value=save]")
+    expect(calls).to_have_count(5)
+    press(".board:not([inert]) .stop")
+    press("#lines-here [value=another]")
     page.locator("#stops input").press_sequentially("oslo")
     press(".results button >> text=Oslo S")
     expect(page.locator("[aria-label=Departures] .stop").first).to_have_text("Departures · Oslo S")
@@ -850,6 +893,7 @@ def views(page, name, press, touch, at):
     page.keyboard.press("ArrowUp")
     level(page, 0, "today")
     press("[aria-label=Trains] .stop")
+    press("#lines-here [value=another]")
     page.locator("#stops input").press_sequentially("jernb")
     press(".results button >> text=Jernbanetorget")
     expect(title).to_have_text("Trains · Jernbanetorget")
@@ -1103,6 +1147,14 @@ def widgets(page, name, press, gemini):
             form.locator("[name=time]").fill("fire")
             press("#reminder [value=save]")
             expect(form).to_be_visible()
+            # A time that has passed is fine again on another day.
+            form.locator("[name=date]").fill((date.today() - timedelta(1)).isoformat())
+            form.locator("[name=time]").fill("16:00")
+            form.evaluate("form => form.querySelector('[name=date]').removeAttribute('min')")
+            press("#reminder [value=save]")
+            assert form.locator("[name=time]").evaluate("e => e.validationMessage") == "That time has passed."
+            form.locator("[name=date]").fill(tomorrow)
+            assert form.locator("[name=time]").evaluate("e => e.validity.valid")
         form.locator("[name=time]").fill(at_time)
         if text == "Ringe mamma":
             page.wait_for_timeout(700)
@@ -2091,7 +2143,7 @@ def by_itself(page, name, press, gemini):
     page.keyboard.press("ArrowUp")
     level(page, 0, "today")
     train = page.locator("[aria-label=Trains] .call")
-    expect(page.locator("#hint")).to_have_text("Tap a departure to hear when to leave")
+    expect(page.locator("#hint")).to_have_text("Tap the stop for your lines · A departure for when to leave")
     press("[aria-label=Trains] .call")
     page.locator("#go input").fill("20")
     page.wait_for_timeout(200)
