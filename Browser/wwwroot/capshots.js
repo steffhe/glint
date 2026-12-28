@@ -1,13 +1,12 @@
-import { Arena, ball, goal, reload, spot } from './arena.js';
+import { Arena, goal, reach, spot } from './arena.js';
 
 // The Capshots page: you against Glint on a round platform in space, after the 3D shooter Capshots.
 // arena.js has the rules. This draws them flat, with the drones, caps and Orbit map of the real game.
 const key = 'glint-capshots', soundKey = 'glint-capshots-sound';
 // The colours of Capshots itself: the Orbit map, the menus' blue for you and orange for the opponent, and gold for a capshot.
 const colors = {
-  floor: '#5d6c80', seam: '#53627a', hull: '#dfe6ef', gap: '#8f9db0', line: '#5fe3e0', panel: '#182536', slot: '#33475f',
-  crate: '#e6ebf2', lid: '#36455a', solar: '#1f4680', cell: '#5f8fd0', star: '#dbe6f5',
-  shell: '#f1f5fa', screen: '#0a0d14', amber: '#c8963c', earth: '#2f6fb5', land: '#4f9a78', moon: '#b9bfc9', crater: '#8c939f', gun: '#2f8f94', trim: '#8a3f9e', core: '#bfeaff', gold: '#ffcc4d', ink: '#0a0d14', text: '#ebf3ff', white: '#ffffff'
+  floor: '#46556b', hull: '#dfe6ef', gap: '#8f9db0', line: '#5fe3e0', slot: '#34425a', lid: '#36455a', solar: '#1f4680', star: '#dbe6f5',
+  shell: '#f1f5fa', screen: '#0a0d14', earth: '#2f6fb5', land: '#4f9a78', gun: '#2f8f94', trim: '#8a3f9e', core: '#bfeaff', gold: '#ffcc4d', ink: '#0a0d14', text: '#ebf3ff', white: '#ffffff'
 };
 // Yours is the cap of the logo.
 const sides = [
@@ -15,7 +14,8 @@ const sides = [
   { main: '#ffa66c', cap: '#ff8a3d', dark: '#cf5a1b', eyes: '#abe0ff', name: 'GLINT' }
 ];
 const turn = 2 * Math.PI, slow = .22, encore = 1.8;  // The winner shot plays slower, for this many seconds.
-const view = 1.42, flying = 1.1;  // How far from the middle you can see, and how long a cap flies.
+const view = 1.45, flying = 1.1, large = 1.35;  // How far from the middle you can see, how long a cap flies, and how large the drones are.
+const streak = .22, freeze = .09, quake = .3, stamped = .85;  // Seconds that a shot shows, the picture holds and shakes, and the stamp stays.
 const pick = list => list[Math.floor(Math.random() * list.length)];
 const lines = {
   start: ['Come get my cap!', 'Hold on to your cap!', 'Caps on? Go!'],
@@ -23,7 +23,6 @@ const lines = {
   scored: ['Yoink! Your cap', 'Capshot!', 'It suits me better'],
   loose: ['Whoa, it’s slipping!', 'Not my cap!', 'That was close'],
   loosened: ['Your cap is loose!', 'One more and it’s mine'],
-  clash: ['Wow, they met!', 'Bullseye. Sort of'],
   last: ['Match point!', 'Next cap wins!']
 };
 // The cap of the logo, in pieces around the middle of the head's top. It is one wide, and its bill points left.
@@ -41,6 +40,8 @@ export class Capshots {
   caps = [];  // Those that are flying.
   stamp = 9;  // Seconds since the last capshot.
   rings = [];
+  shots = [];  // The streaks of those just fired.
+  hold = 0;
   wobble = { size: 0, speed: 0, angle: 0 };
   zoom = 0;
   time = 0;
@@ -91,6 +92,7 @@ export class Capshots {
       this.arena = this.fresh();
       this.drops = [];
       this.rings = [];
+      this.shots = [];
       this.caps = [];
       this.stamp = 9;
       this.quip = pick(lines.start);
@@ -111,12 +113,12 @@ export class Capshots {
     const drone = arena.drones[who];
     if (kind === 'shot' || kind === 'turn' || kind === 'bump') {
       for (const each of kind === 'bump' ? arena.drones : [drone]) each.squash = 1;
+      if (kind === 'shot') this.shots.push({ who, angle: drone.angle, age: 0 });
       sound(kind === 'shot' && who ? 'shotBack' : kind);
-    } else if (kind === 'return') drone.born = this.time;
-    else if (kind === 'clash') {
-      for (const { main } of sides) this.splash(at, main, 5);
-      this.quip = pick(lines.clash);
-      sound('clash');
+    } else if (kind === 'charge') {
+      sound(kind);
+    } else if (kind === 'return') {
+      drone.born = this.time;
     } else if (kind === 'graze') {
       const hurt = arena.drones[1 - who];
       hurt.squash = 1;
@@ -130,9 +132,11 @@ export class Capshots {
       this.splash(at, loser.dark, 5);
       this.splash(at, colors.white, 5);
       this.splash(at, colors.gold, 10, true);
-      this.caps.push({ at: { x: at.x, y: at.y - .2 }, who, slot: arena.score[who] - 1, age: 0 });
+      this.caps.push({ at: { x: at.x, y: at.y - .2 * large }, who, slot: arena.score[who] - 1, age: 0 });
       this.rings.push({ at, color: colors.gold, age: 0 });
       this.stamp = 0;
+      this.hold = this.still ? 0 : freeze;
+      navigator.vibrate?.(arena.winner === null ? 45 : [60, 70, 160]);
       arena.drones[1 - who].fell = this.time;
       Object.assign(this.wobble, { speed: this.wobble.speed + .9, angle: Math.atan2(at.y, at.x) });
       this.last = at;
@@ -167,7 +171,7 @@ export class Capshots {
     const { state, arena: { score, winner }, saved: { streak, best } } = this, won = winner === 0;
     const wins = count => count > 1 ? `${count} in a row` : '1 win', row = wins(streak), record = best ? `Best: ${wins(best)}` : `First to ${goal} caps`;
     const [line, more] = {
-      ready: ['Capshots', `A tap shoots across and turns you. First to ${goal} caps wins`],
+      ready: ['Capshots', `One tap shoots and turns. First to ${goal} caps`],
       playing: [this.quip, streak ? `${row} · Glint is quicker now` : record],
       paused: ['Paused', 'Tap the platform to go on'],
       encore: ['Winner shot!', won ? 'You took the last cap' : 'Glint took the last cap'],
@@ -204,7 +208,10 @@ export class Capshots {
       this.onLook(null);
     }
     if (this.root.style.visibility === 'hidden' || !shown && this.state !== 'encore') return;
-    const world = this.state === 'encore' && !still ? dt * slow : dt, { arena, wobble } = this;
+    // A capshot stops everything for a moment, so that it lands.
+    const held = Math.min(this.hold, dt);
+    this.hold -= held;
+    const world = (this.state === 'encore' && !still ? slow : 1) * (dt - held), { arena, wobble } = this;
     this.time += world;
     if (this.state === 'playing') {
       arena.step(world);
@@ -234,24 +241,25 @@ export class Capshots {
       drop.dx *= Math.exp(-2 * world);
       drop.dy *= Math.exp(-2 * world);
     }
-    for (const ring of this.rings) ring.age += world;
+    for (const each of [...this.rings, ...this.shots]) each.age += world;
     for (const each of this.caps) each.age += still ? 9 : world;
     this.caps = this.caps.filter(({ age }) => age < flying);
     this.stamp += dt;
     this.drops = this.drops.filter(({ age, life }) => age < life);
     this.rings = this.rings.filter(({ age }) => age < .5);
+    this.shots = this.shots.filter(({ age }) => age < streak);
     this.draw();
   }
 
-  // Glint watches the shot that is coming, or else you.
+  // Glint watches you.
   follow() {
-    const { shots, drones: [you] } = this.arena, shot = shots.find(({ who }) => !who), box = this.button.getBoundingClientRect();
-    const { x, y } = spot(shot?.angle ?? you.angle), far = shot ? 1 - shot.far : 1, size = box.width / 2 / view;
-    this.onLook({ x: box.x + box.width / 2 + x * far * size, y: box.y + box.height / 2 + y * far * size });
+    const { x, y } = spot(this.arena.drones[0].angle), box = this.button.getBoundingClientRect(), size = box.width / 2 / view;
+    this.onLook({ x: box.x + box.width / 2 + x * size, y: box.y + box.height / 2 + y * size });
   }
 
   draw() {
-    const { pen, canvas, arena, zoom, last } = this, half = canvas.width / 2, unit = half / view, { drones, shots } = arena;
+    const { pen, canvas, arena, zoom, last } = this, half = canvas.width / 2, unit = half / view, { drones } = arena;
+    const shake = this.still ? 0 : .035 * Math.max(0, 1 - this.stamp / quake) ** 2, sway = { x: shake * Math.sin(this.stamp * 95), y: shake * Math.cos(this.stamp * 80) };
     const near = 1 + .8 * zoom, center = last ? { x: last.x * .85 * zoom, y: (last.y - .15) * .85 * zoom } : { x: 0, y: 0 };
     pen.setTransform(1, 0, 0, 1, 0, 0);
     pen.clearRect(0, 0, canvas.width, canvas.height);
@@ -260,23 +268,23 @@ export class Capshots {
     pen.beginPath();
     pen.arc(half, half, half * (1 + .42 * (1 - Math.min(1, 2.5 * zoom))), 0, turn);
     pen.clip();
-    pen.setTransform(unit * near, 0, 0, unit * near, half - center.x * unit * near, half - center.y * unit * near);
+    pen.setTransform(unit * near, 0, 0, unit * near, half + (sway.x - center.x * near) * unit, half + (sway.y - center.y * near) * unit);
     pen.lineCap = pen.lineJoin = 'round';
     this.space();
     this.platform();
     this.board();
-    for (const shot of shots) this.shot(shot);
+    for (const shot of this.shots) this.shot(shot);
     // The winning capshot sends up a column of gold.
     if (zoom > .01 && last) this.box(last.x - .11 * zoom, last.y - 1.6 * zoom, .22 * zoom, 1.6 * zoom + .1, .11 * zoom, colors.gold);
     // The one in front covers the other.
     const order = drones.map((drone, who) => ({ drone, who, y: Math.sin(drone.angle) })).sort((a, b) => a.y - b.y);
     for (const { drone, who } of order) this.drone(who, drone);
-    if (!drones[0].gone && this.state === 'playing') this.aim(drones[0]);
+    if (!drones[0].gone && this.state === 'playing') this.aim(drones[0], drones[1]);
     for (const { at, color, age } of this.rings) {
       const part = age / .5;
       pen.lineWidth = .07 * (1 - part);
       pen.strokeStyle = color;
-      this.circle(at.x, at.y - .05, .14 + .4 * (1 - (1 - part) ** 3), true);
+      this.circle(at.x, at.y - .07, .18 + .45 * (1 - (1 - part) ** 3), true);
     }
     for (const { x, y, dx, size, age, life, color, star } of this.drops) {
       const small = size * (1 - (age / life) ** 2);
@@ -288,7 +296,7 @@ export class Capshots {
     pen.restore();
     pen.setTransform(unit, 0, 0, unit, half, half);
     pen.lineJoin = 'round';
-    if (this.stamp < 1.15) this.shout();
+    if (this.stamp < stamped) this.shout();
   }
 
   circle(x, y, radius, line) {
@@ -332,7 +340,7 @@ export class Capshots {
     pen.restore();
   }
 
-  // What you see from Orbit: stars, the Earth and a moon, and its solar panels on their arms.
+  // What you see from Orbit: stars, the Earth, and its solar panels on their arms.
   space() {
     const { pen } = this;
     pen.fillStyle = colors.star;
@@ -345,10 +353,6 @@ export class Capshots {
       pen.ellipse(x, y, width, height, angle, 0, turn);
       pen.fill();
     }
-    pen.fillStyle = colors.moon;
-    this.circle(1.17, 1.13, .12);
-    pen.fillStyle = colors.crater;
-    for (const [x, y, size] of [[1.13, 1.09, .028], [1.22, 1.13, .02], [1.16, 1.19, .024], [1.2, 1.06, .012]]) this.circle(x, y, size);
     for (const way of [-1, 1]) {
       pen.save();
       pen.rotate(-.76);
@@ -378,7 +382,7 @@ export class Capshots {
       pen.fillStyle = color;
       pen.fill();
     };
-    // A white hull in sections, around the deck and its plates.
+    // A white hull in sections, around an empty deck.
     fill(1.21, colors.hull);
     pen.strokeStyle = colors.gap;
     pen.lineWidth = .012;
@@ -390,48 +394,16 @@ export class Capshots {
       pen.stroke();
     }
     fill(1.13, colors.floor);
-    pen.save();
-    disc(1.13);
-    pen.clip();
-    pen.strokeStyle = colors.seam;
-    pen.lineWidth = .01;
-    pen.beginPath();
-    for (let at = -1.05; at < 1.1; at += .21) {
-      pen.moveTo(at, -1.2);
-      pen.lineTo(at, 1.2);
-      pen.moveTo(-1.2, at);
-      pen.lineTo(1.2, at);
-    }
-    pen.stroke();
-    for (const [x, y] of [[-.42, -.63], [.42, .42], [.63, -.42], [-.63, .21], [0, .63], [-.21, -.84]]) this.box(x + .005, y + .005, .2, .2, 0, colors.seam);
-    pen.restore();
     // The drones follow the line of light.
     pen.strokeStyle = colors.line;
     pen.lineWidth = .014;
     disc(1);
     pen.stroke();
-    for (const [x, y] of [[-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5]]) this.crate(x, y, x * y > 0 ? colors.crate : colors.amber);
-    // Strips of light on the deck point to the middle.
-    for (const [x, y, width, height] of [[0, -.62, .022, .16], [0, .62, .022, .16], [-.66, 0, .16, .022], [.66, 0, .16, .022]]) {
-      this.box(x - width / 2 - .014, y - height / 2 - .014, width + .028, height + .028, .008, colors.seam);
-      this.box(x - width / 2, y - height / 2, width, height, .004, colors.line);
-    }
   }
 
-  // A white or amber container with a ribbed roof and a light.
-  crate(x, y, color) {
-    this.box(x - .115, y - .1, .23, .2, .02, colors.seam);
-    this.box(x - .095, y - .085, .19, .17, .015, color);
-    this.box(x - .095, y - .085, .19, .105, .015, colors.lid);
-    for (let i = 0; i < 4; i++) this.box(x - .075 + .042 * i, y - .07, .02, .075, .006, '#4b5c74');
-    this.box(x - .05, y + .037, .1, .02, .005, colors.lid);
-    this.box(x - .04, y + .042, .08, .01, .003, colors.line);
-  }
-
-  // The score is the caps you have taken, on the deck's own sign.
+  // The score is the caps you have taken, laid on the deck.
   board() {
     const { pen, state, arena: { score } } = this, ready = state === 'ready' || state === 'paused';
-    this.box(-.41, -.27, .82, .54, .07, colors.panel);
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
     if (ready) {
@@ -443,16 +415,15 @@ export class Capshots {
       return pen.fillText(state === 'ready' ? 'Tap to play' : 'Tap to go on', 0, .13);
     }
     sides.forEach(({ main, name }, who) => {
-      const y = who ? .125 : -.125;
-      this.box(-.375, y - .07, .016, .14, .008, main);
+      const y = who ? .14 : -.14;
       pen.fillStyle = main;
-      pen.textAlign = 'left';
-      pen.font = '600 .078px Barlow, sans-serif';
-      pen.fillText(name, -.335, y + .005);
+      pen.textAlign = 'right';
+      pen.font = '600 .1px Barlow, sans-serif';
+      pen.fillText(name, -.13, y + .005);
       const taken = score[who] - this.caps.filter(each => each.who === who).length;
       for (let slot = 0; slot < goal; slot++) {
         const at = this.slot(who, slot);
-        if (slot < taken) this.cap(at.x, at.y, .15, sides[1 - who]);
+        if (slot < taken) this.cap(at.x, at.y, .21, sides[1 - who]);
         else {
           pen.fillStyle = colors.slot;
           this.circle(at.x, at.y, .035);
@@ -461,49 +432,50 @@ export class Capshots {
     });
   }
 
-  slot(who, index) { return { x: -.01 + .165 * index, y: who ? .125 : -.125 }; }
+  slot(who, index) { return { x: .04 + .22 * index, y: who ? .14 : -.14 }; }
 
   // It pops up, spins, and drops into its place in the score.
   flyingCap({ at, who, slot, age }) {
     const to = this.slot(who, slot), up = Math.min(1, age / .5), rise = 1 - (1 - up) ** 2, part = Math.max(0, (age - .5) / (flying - .5)), over = part * part * (3 - 2 * part);
     const x = at.x * (1 - .1 * rise), y = at.y - .3 * rise, spin = (who ? -1 : 1) * turn * 1.5 * Math.min(1, age / flying);
-    this.cap(x + (to.x - x) * over, y + (to.y - y) * over, .27 + .12 * Math.sin(Math.PI * up) * (1 - part) - .12 * over, sides[1 - who], -1, spin * 2 / 1.5);
+    this.cap(x + (to.x - x) * over, y + (to.y - y) * over, .32 + .14 * Math.sin(Math.PI * up) * (1 - part) - .11 * over, sides[1 - who], -1, spin * 2 / 1.5);
   }
 
-  // Where a shot would land, straight across, with Capshots' own crosshair.
-  aim({ angle }) {
-    const { pen } = this, { x, y } = spot(angle + Math.PI);
-    for (const [color, width] of [[colors.ink, .034], [colors.white, .018]]) {
+  // Where a shot lands, straight across, with Capshots' own crosshair. It closes in and turns gold when Glint is in it,
+  // and opens up while the gun is empty.
+  aim({ angle, wait, load }, other) {
+    const { pen } = this, { x, y } = spot(angle + Math.PI), on = !wait && !other.gone && Math.abs(this.arena.miss(0)) < reach, empty = wait / load;
+    const from = on ? .06 : .08 + .05 * empty, to = from + .07 * (1 - .75 * empty);
+    for (const [color, width] of [[colors.ink, .042], [on ? colors.gold : colors.white, .022]]) {
       pen.strokeStyle = pen.fillStyle = color;
       pen.lineWidth = width;
       this.circle(x, y, width * .75);
       pen.beginPath();
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        pen.moveTo(x + dx * .06, y + dy * .06);
-        pen.lineTo(x + dx * .115, y + dy * .115);
+        pen.moveTo(x + dx * from, y + dy * from);
+        pen.lineTo(x + dx * to, y + dy * to);
       }
       pen.stroke();
     }
   }
 
-  // A bolt of energy that thins out behind.
-  shot({ who, angle, far }) {
-    const { pen } = this, front = 1 - far, back = 1 - Math.max(.15, far - (this.still ? .1 : .34)), { x, y } = spot(angle), wide = ball * .8;
-    const bolt = (width, color, tail) => {
-      const end = front + (back - front) * tail;
+  // A shot is there at once. Its streak runs after it and gets thinner.
+  shot({ who, angle, age }) {
+    const { pen } = this, part = age / streak, back = .85 - 1.85 * (this.still ? 0 : part * part), { x, y } = spot(angle);
+    for (const [width, color] of [[.05, sides[who].main], [.022, colors.white]]) {
+      const wide = width * (1 - part);
       pen.fillStyle = color;
       pen.beginPath();
-      pen.arc(x * front, y * front, width, angle + Math.PI / 2, angle + 3 * Math.PI / 2);
-      pen.lineTo(x * end, y * end);
+      pen.moveTo(x * back, y * back);
+      pen.lineTo(-x - y * wide, -y + x * wide);
+      pen.arc(-x, -y, wide, angle + Math.PI / 2, angle + 3 * Math.PI / 2);
       pen.closePath();
       pen.fill();
-    };
-    bolt(wide, sides[who].main, 1);
-    bolt(wide * .5, colors.white, .55);
+    }
   }
 
   // A hover drone as in Capshots: a white shell with a band in its colour, a dark screen for a face, and a cap.
-  drone(who, { angle, way, wait, gone, loose, lean = way, squash = 0, born = -9, fell = -9 }) {
+  drone(who, { angle, way, wait, load, charge, gone, loose, lean = way, squash = 0, born = -9, fell = -9 }) {
     const { pen, still, time } = this, side = sides[who], down = gone ? (time - fell) / .55 : 0;
     if (gone && (still || down > 1)) return;
     const since = Math.min(1, (time - born) / .4), grown = still || since === 1 ? 1 : 1 - Math.cos(since * 7) * (1 - since);
@@ -511,10 +483,9 @@ export class Capshots {
     const move = -Math.sin(angle) * lean, look = Math.max(-1, Math.min(1, move * 2.5));
     pen.save();
     pen.translate(x, y);
-    // It arrives in a column of light, and without its cap it tumbles off.
-    if (since < 1 && !still && !gone) this.box(-.1 * (1 - since), -.42, .2 * (1 - since), .6, .1 * (1 - since), side.main);
+    // Without its cap it tumbles off.
     if (gone) pen.rotate(down * down * 2.4 * way);
-    const size = Math.max(.02, grown) * (gone ? 1 - down ** 3 : 1);
+    const size = large * Math.max(.02, grown) * (gone ? 1 - down ** 3 : 1);
     pen.scale(size * (1 + wide), size * (1 - wide));
     pen.translate(0, hover);
     if (!gone) pen.rotate(.16 * move);
@@ -545,17 +516,17 @@ export class Capshots {
       else pen.ellipse(eye * .03 + .024 * look, -.098, .014, .024 * blink, 0, 0, turn);
       pen.fill();
     }
-    if (!gone) this.cap(.004 * look, -.185 - (loose ? .012 : 0), .235, side, look < 0 ? -1 : 1, loose ? .42 * (look < 0 ? -1 : 1) + (still ? 0 : .08 * Math.sin(time * 9)) : 0);
+    if (!gone) this.cap(.004 * look, -.185 - (loose ? .03 : 0), .255, side, look < 0 ? -1 : 1, loose ? .55 * (look < 0 ? -1 : 1) + (still ? 0 : .08 * Math.sin(time * 9)) : 0);
     pen.restore();
     if (gone) return;
     // The gun points across the platform. Its core fills while it reloads.
-    const kick = wait > reload - .12 && !still ? .03 : 0, full = 1 - wait / reload;
+    const kick = wait > load - .12 && this.playing && !still ? .03 : 0, full = 1 - wait / load;
     pen.save();
     // Beside the body, so that it never covers the face.
-    pen.translate(x + .105 * look * Math.abs(Math.sin(angle)), y + .03 + hover);
+    pen.translate(x + .14 * large * look * Math.abs(Math.sin(angle)), y + .04 + hover);
     pen.rotate(angle + Math.PI);
-    pen.translate(.085 - kick, 0);
-    pen.scale(grown, grown);
+    pen.scale(1.3 * large * grown, 1.3 * large * grown);
+    pen.translate(.075 - kick, 0);
     this.box(-.045, -.03, .11, .06, .014, colors.gun);
     this.box(.02, -.03, .018, .06, .004, colors.trim);
     this.box(.06, -.02, .04, .04, .01, colors.trim);
@@ -566,12 +537,20 @@ export class Capshots {
       pen.fillStyle = colors.white;
       this.sparkle(.13, 0, .06);
     }
+    // Before Glint fires, light gathers in front of its gun.
+    if (charge) {
+      const near = Math.max(0, 1 - charge / .55), size = .02 + .05 * near + (still ? 0 : .006 * Math.sin(time * 60));
+      pen.fillStyle = side.main;
+      this.circle(.13, 0, size);
+      pen.fillStyle = colors.white;
+      this.circle(.13, 0, size * .55);
+    }
     pen.restore();
   }
 
   // The gold stamp of a capshot.
   shout() {
-    const { pen, stamp, still } = this, grow = still ? 1 : stamp < .45 ? 1 - Math.cos(stamp * 16) * (1 - stamp / .45) ** 2 : 1, leave = still ? 1 : 1 - Math.max(0, (stamp - .95) / .2) ** 2;
+    const { pen, stamp, still } = this, grow = still ? 1 : stamp < .45 ? 1 - Math.cos(stamp * 16) * (1 - stamp / .45) ** 2 : 1, leave = still ? 1 : 1 - Math.max(0, (stamp - stamped + .2) / .2) ** 2;
     const size = Math.max(0, grow * leave);
     pen.save();
     pen.translate(0, -.47);

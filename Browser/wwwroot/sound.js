@@ -44,7 +44,7 @@ const sounds = {
   shotBack: () => drop(420, 130, .16, { loud: .2 }),
   turn: () => drop(240, 330, .07, { loud: .1 }),
   bump: () => drop(180, 120, .1, { loud: .25 }),
-  clash: () => drop(1100, 1500, .16, { loud: .14, type: 'triangle' }),
+  charge: () => drop(210, 620, .3, { loud: .12, type: 'triangle' }),
   graze: () => drop(280, 130, .16, { loud: .35 }),
   // A pop and three bells that rise quickly, E, G and C, as in the big game.
   capshot: () => {

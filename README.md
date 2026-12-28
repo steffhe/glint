@@ -92,9 +92,9 @@ Glint plays by itself on your device, without a chess service or an account, so 
 
 ### Capshots
 
-You and Glint are hover drones with caps, circling a round platform in space. A tap anywhere on it, Space or Enter does the only thing there is to do: you shoot straight across and turn around. The crosshair shows where your shot lands, so shoot before Glint gets there, and turn before its shots reach you.
+You and Glint are hover drones with caps, circling a round platform in space. A tap anywhere on it, Space or Enter does the only thing there is to do: you shoot straight across and turn around. Shots land at once, so what is in the crosshair when you tap is what you hit, and the crosshair turns gold when Glint is in it. Light gathers in front of Glint's gun before it fires, so turn away in time.
 
-A clean hit is a **capshot**: it knocks the cap off, and the cap flies to your side of the score. A graze only loosens the cap, and then the next hit takes it. While your gun's core refills you only turn. The first to three caps wins, and the last capshot plays in slow motion.
+A clean hit is a **capshot**: it knocks the cap off, and the cap flies to your side of the score. A graze only loosens the cap, and then the next hit takes it. While your gun's core refills you only turn, which slows the loading a little, and a miss takes longer to load than a hit. So aiming pays better than tapping wildly. The first to three caps wins, and the last capshot plays in slow motion. A phone that can vibrate gives a short buzz for every capshot.
 
 Glint gets quicker for every round you win in a row, and starts over when you lose. The round pauses when you leave the page. Your streak and your best one are saved in your browser. The rules and Glint's way of playing are in `arena.js`, and `capshots.js` draws the game, with the look of [Capshots](https://github.com/steffhe/Capshots), the 3D shooter it is based on.
 
