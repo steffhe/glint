@@ -93,7 +93,7 @@ export class Capshots extends Painter {
 
   get playing() { return this.mode === 'arena' ? this.battle.playing : this.state === 'playing' || this.state === 'encore'; }
   get hint() {
-    return this.mode === 'arena' ? `You have the blue cap · Pick up ${this.battle.touch ? 'caps to score' : 'the caps you knock off to score'}` : 'You have the blue cap · Get ready on cyan, tap on gold';
+    return this.mode === 'arena' ? `Blue is you · Catch any rival’s cap to score · Recover yours to deny` : 'You have the blue cap · Get ready on cyan, tap on gold';
   }
   get audible() { return localStorage.getItem(soundKey) !== 'off'; }
 
@@ -193,6 +193,7 @@ export class Capshots extends Painter {
     for (const button of this.modes) button.setAttribute('aria-pressed', String(button.dataset.mode === this.mode));
     this.loud.setAttribute('aria-pressed', String(this.audible));
     this.start.hidden = this.mode !== 'arena';
+    this.battle.options.hidden = this.mode !== 'arena' || !['ready', 'over'].includes(this.battle.state);
     this.results.hidden = this.mode !== 'arena' || this.battle.state !== 'over';
     if (this.mode === 'arena') return this.tellBattle();
     const { state, arena: { score, winner, stats }, saved: { streak, best } } = this, won = winner === 0;
@@ -216,7 +217,7 @@ export class Capshots extends Painter {
     if (line.textContent !== title) line.textContent = title;
     if (more.textContent !== text) more.textContent = text;
     start.textContent = { ready: 'Play', paused: 'Go on' }[battle.state] ?? 'Play again';
-    battle.canvas.setAttribute('aria-label', `Arena. ${battle.battle.drones.map(({ id, score }) => `${sides[id].name} ${score}`).join(', ')}`);
+    battle.canvas.setAttribute('aria-label', `${battle.mapName}, ${battle.level}. ${battle.battle.drones.map(({ id, score }) => `${sides[id].name} ${score}`).join(', ')}`);
     if (!results.hidden) results.replaceChildren(...battle.results.map(([name, value]) => {
       const row = document.createElement('div'), term = document.createElement('dt'), number = document.createElement('dd');
       term.textContent = name;

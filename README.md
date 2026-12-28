@@ -115,7 +115,13 @@ Glint gets quicker for every round you win in a row, and starts over when you lo
 
 #### Arena
 
-You meet Glint, Zip and Chip on **Orbital Yard**, a small map that is always in sight. Three hits send a drone's cap flying, but that is not a point yet: the cap lies on the floor until someone picks it up, and that can be anyone. The first to seven caps wins, usually in about a minute.
+Meet Glint, Zip and Chip in a quick game of **Cap Grab**. Three hits knock off a cap. The first drone to collect seven rival caps wins. Anyone can steal the cap you knocked off. Catch it in flight as soon as it glints, or dash for it on the floor. Gold marks a point. Blue marks your own cap — recover it to deny someone else the point. A cap disappears after 15 seconds on the ground. Watch the ring count down the last three.
+
+Choose a map and a bot level before you play or after a match. Glint remembers both on this device. Each map adapts an arena from [Capshots](https://github.com/steffhe/Capshots) for a compact, top-down view.
+
+- **Orbital Yard** has solar panels and steel containers. Follow the deck markings to the middle and break the crates to open sight lines.
+- **Downtown** has four shop fronts. Two shots shatter a window and open a shortcut across the street.
+- **Test Site 07** has three lanes through a desert test town. Take the open road to the power-up or use the sheds to stay out of sight.
 
 | | Keyboard and mouse | Touch |
 |---|---|---|
@@ -125,13 +131,13 @@ You meet Glint, Zip and Chip on **Orbital Yard**, a small map that is always in 
 | Dash | Space | The button between or above your thumbs |
 | Pause | Escape | The pause button |
 
-A cap slides the last bit towards whoever is near. The crosshair snaps together in gold when you hit someone, and the edge of the map lights up red where a hit on you came from.
+A cap slides the last bit towards the closest drone with a clear path. The crosshair turns gold on a hit, and the edge of the map lights up red where a hit on you came from. Look outside the arena for catches and steals, and by Glint’s face for reactions to a stolen cap, a close finish or a run of losses.
 
-The ring around your drone shows your ten shots, and the thin one your dash. An empty gun loads in a second. Containers stop shots, and a crate breaks after four. Every 15 seconds the middle offers rapid fire, a shield, triple shots or a repair. If you lose your cap, you are back two seconds later, and protected until you fire.
+The rings around your drone show your ten shots and your dash. An empty gun loads in a second. Cover stops shots. A crate breaks after four hits. Every 15 seconds the middle offers rapid fire, a shield, triple shots or a repair. If you lose your cap, you are back two seconds later and protected for up to a second and a half, until you fire.
 
-Glint keeps its distance and takes cover when it is hurt. Zip rushes at you. Chip goes for those who are busy with someone else, and steals caps. They play by your rules, need a clear line to shoot, and need a moment to react. With touch, your aim is pulled a little towards a drone you nearly point at.
+Glint keeps its distance and takes cover when hurt. Zip rushes you. Chip goes after drones busy with someone else and steals caps. **Easy** gives you more time to react. **Normal** keeps their usual pace. On **Hard** they aim more accurately, contest pickups and dash sideways when you rush them. Everyone has the same weapons, health and dash. Touch helps you aim at nearby targets.
 
-The game takes the whole window during a match, and pauses when you leave it. Your wins, matches and fastest win are saved in your browser, apart from the Duel's. `battle.js` has the rules and the three rivals and runs without a browser, `battle-view.js` draws and steers the game, and `paint.js` has the drones and caps of both games.
+The game fills the window during a match and pauses when you leave. Your wins, matches and fastest win across all maps and levels are saved in your browser, apart from the Duel’s. `battle.js` has the rules, layouts and three rivals and runs without a browser. `battle-maps.js` draws the maps and their previews, `battle-view.js` draws and steers the match, and `paint.js` has the drones and caps of both games.
 
 ### Keys
 
