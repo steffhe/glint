@@ -30,7 +30,7 @@ Turn on **Mic** behind the star (or press V) and talk. Glint listens while you s
 Tap the star and then **Settings** (or press the comma key) to find everything you can set:
 
 - **Passcode:** type it once here instead of in each view. Glint checks it before saving it. **Remove** makes this device forget it, along with what it opened, and turns off the notifications here. Your reminders, notes and to-dos stay.
-- **Connections:** Spotify, your calendars, GitHub, YouTube search and AI coding. Each one says how it is doing, with a button if something is missing or wrong. For YouTube, Glint only checks that the Worker has a key, because a real search would use up some of the day's.
+- **Connections:** Spotify, your calendars, GitHub, YouTube and AI coding. Each one says how it is doing, with a button if something is missing or wrong. For YouTube, Glint only checks that the Worker has a key, because a real search would use up some of the day's.
 - **Alerts and voice:** what Glint tells you by itself, also [when it is closed](#glint-as-an-app), **Hey Glint**, subtitles and reading answers aloud.
 - **Pages and motion:** [your pages](#your-pages), and motion on or off.
 
@@ -65,7 +65,7 @@ Swipe left or right on the face to go around a clock, Today, reminders and notes
 - **Today** shows the weather, your next event and a to-do list. Tap a to-do to tick it off. There is room for three, and the button beside them shows all of them and adds new ones. The list is saved in your browser and [shared with your other devices](#your-devices). Swipe up for departures from your stop in Norway, which you choose by tapping the weather. Swipe down for trains from another station. Tap the stop's name above either list to choose the lines and directions you take, and how many minutes you need to get there. What leaves sooner than that is not shown. Its list shows only trains, so buses that replace them are left out.
 - **Reminders and notes** keeps what Glint should remember for you. Press + to add a reminder, which can repeat, or [ask Glint](#real-conversation). Tap the circle when it is done, or the text to change it. Swipe up for your notes. Both are saved in your browser and [shared with your other devices](#your-devices).
 - **Music** controls [Spotify](#spotify), or plays audio files you choose from your device. The files are never uploaded, and you choose them again after a reload. Swipe down for volume, shuffle, repeat and a sleep timer, and swipe up for your lists or files. The up and down arrow keys work too, here and on the clock.
-- **YouTube** finds videos when you [add a key](#youtube-search), and plays videos and playlists you save by pasting their links. Hold a result to save it, or a saved one to change or remove it. The list is saved in your browser. YouTube's own player opens in a plain screen, because [its rules](https://developers.google.com/youtube/terms/required-minimum-functionality) don't allow anything to cover it, and it may show ads. Some owners don't allow their videos outside YouTube, so there is a link to open them there. Music pauses when a video starts.
+- **YouTube** has [new videos from the channels you follow, the ones you haven't finished, a queue and your saved videos](#youtube). YouTube's own player opens in a plain screen, because [its rules](https://developers.google.com/youtube/terms/required-minimum-functionality) don't allow anything to cover it, and it may show ads. Some owners don't allow their videos outside YouTube, so there is a link to open them there. Music pauses when a video starts.
 - **Keys** is a [keypad](#keys) with nine keys on each layout. Swipe up for the next layout.
 - **GitHub** shows [your contributions](#your-github). Swipe up for the latest builds and for open pull requests, and tap one to open it.
 - **Memory** shows [what Glint remembers](#memory) about you. Swipe up for your earlier conversations. Tap a long note to read all of it, and tap its cross twice to delete it. The last page deletes everything.
@@ -122,14 +122,14 @@ Some things to know:
 
 ### Your devices
 
-Reminders, notes, to-dos, the chess game and your chess record are the same on every device where you have entered the passcode for [Talk](#real-conversation) or the Memory page. There is nothing to turn on:
+Reminders, notes, to-dos, saved videos, followed channels, the chess game and your chess record are the same on every device where you have entered the passcode for [Talk](#real-conversation) or the Memory page. There is nothing to turn on:
 
 - What you change shows up on the others within about half a minute, or as soon as you open Glint there. A game follows along once Glint has answered your move.
 - The first time, what each device already had is put together, and the same thing is listed only once. There is one game, so one that is under way wins over a finished one, and then the longer one wins.
 - Without a connection each device works as usual and catches up later. If you changed the same thing on two devices, the change that arrived first counts, but a note is kept in both versions.
 - A reminder goes off on every device where Glint is open or [allowed to send notifications](#glint-as-an-app). Ticking it off on one takes it away on all of them, and closing the alert only counts for that device.
 
-They are kept in the storage of your own Worker, like the [memory](#memory), and are deleted there when you delete them. Without the passcode nothing leaves your browser. Keys, saved videos, your stops and the timer stay on each device. `sync.js` compares the browser's storage with what the devices last agreed on, and `Server/shared.js` keeps the shared copy.
+They are kept in the storage of your own Worker, like the [memory](#memory), and are deleted there when you delete them. Without the passcode nothing leaves your browser. Keys, the video queue, where you stopped in a video, your stops and the timer stay on each device. `sync.js` compares the browser's storage with what the devices last agreed on, and `Server/shared.js` keeps the shared copy.
 
 ### Glint as an app
 
@@ -214,16 +214,27 @@ The Worker you set up for [Talk](#real-conversation) can also keep a read-only G
 
 A build is the newest commit with GitHub Actions runs in each of the six repositories you pushed to last. Requests for your review come before your own pull requests. A fine-grained token covers one account or organization, and a company may have to approve it. Glint asks every two minutes while the page is visible, or every minute while something builds. With [alerts](#glint-speaks-up) off, it asks only while you look at the GitHub view. The Worker can't change anything on GitHub with this token, and stores nothing except the addresses of failed builds it has [told you about](#glint-as-an-app).
 
-### YouTube search
+### YouTube
 
-Pasted links work without any setup. To search as well, let the Worker you set up for [Talk](#real-conversation) keep a free key, which the same passcode opens:
+Paste a link to save a video or a playlist. That works without any setup. With a free key you can also search and follow channels:
+
+- **New** shows the latest videos from the channels you follow. **Channels** there adds one by its link or its @name, and lets you unfollow. You don't log in to Google, so your subscriptions on YouTube itself are not used.
+- **Continue** has the videos you stopped in the middle of. Tap one, here or anywhere else, to go on from there. Glint remembers the last 20 for 30 days.
+- **Queue** plays one video after another. A video leaves it when it starts, and **Next in queue** skips to the next. If you can't see Glint when a video ends, the next one waits until you can.
+- **Saved** has the links you pasted and the videos you saved.
+
+Hold a video, or right-click it, to queue it, save it, follow its channel or start it from the beginning.
+
+To add the key, let the Worker you set up for [Talk](#real-conversation) keep it. The same passcode opens it:
 
 1. In Google Cloud, enable the [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com).
 2. Create an [API key](https://console.cloud.google.com/apis/credentials) in the same project, and restrict it to that API.
 3. In the Worker's **Settings**, under **Variables and Secrets**, add it as a secret named `YOUTUBE_API_KEY`.
 4. In Glint, type in the search bar on the YouTube page and press Enter. The first time, it asks for the passcode.
 
-Google allows [100 searches a day](https://developers.google.com/youtube/data/determine_quota_cost). The Worker sends Google your search and your country, and stores nothing. Only videos that may play outside YouTube show up. [YouTube's terms](https://www.youtube.com/t/terms) and [Google's privacy policy](https://policies.google.com/privacy) apply.
+Google allows [100 searches a day](https://developers.google.com/youtube/data/determine_quota_cost), and 10,000 points for everything else. New videos cost two points and one for each channel, and Glint asks at most every 15 minutes while you look at the page. You can follow 30 channels. The Worker sends Google your search and your country, or the channels and videos it needs to know about, and stores nothing except the shared lists. What YouTube tells about a video is kept in your browser for at most 30 days, as [its policies](https://developers.google.com/youtube/terms/developer-policies) ask. [YouTube's terms](https://www.youtube.com/t/terms) and [Google's privacy policy](https://policies.google.com/privacy) apply.
+
+The page loads [YouTube's own script](https://developers.google.com/youtube/iframe_api_reference) when you play the first video, to know how far you are and when it ends. `youtube.js` is the page and `Server/youtube.js` asks Google.
 
 The text is set in [Barlow](https://github.com/jpt/barlow) (SIL Open Font License): Condensed Bold for headings, SemiBold for values and times, Medium for the interface and Regular for descriptions. It is part of the site in `Browser/wwwroot/fonts`. The clock's digits are drawn as lines, so they can bend into each other.
 

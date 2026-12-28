@@ -1,9 +1,10 @@
-// Keeps reminders, notes, to-dos and chess the same on all your devices, through the voice server.
+// Keeps reminders, notes, to-dos, chess and what you save from YouTube the same on all your devices, through the voice server.
 // The views only read and write this browser's storage. This compares that with what the devices last
 // agreed on, sends the difference and brings in what is new. Server/shared.js is the other half.
-const keys = { todo: 'glint-todo', reminder: 'glint-reminders', note: 'glint-notes', chess: 'glint-chess', record: 'glint-chess-record' };
+const keys = { todo: 'glint-todo', reminder: 'glint-reminders', note: 'glint-notes', chess: 'glint-chess', record: 'glint-chess-record', video: 'glint-youtube', channel: 'glint-youtube-channels' };
 const othersKey = 'glint-chess-others', baseKey = 'glint-shared', deviceKey = 'glint-device';
-const lists = ['todo', 'reminder', 'note'];
+const lists = ['todo', 'reminder', 'note', 'video', 'channel'];
+const first = ['todo', 'reminder', 'note', 'chess', 'record'];  // What the devices shared from the beginning.
 const second = 1000, minute = 60 * second;
 
 // The same value always gives the same text, whatever order its parts are in.
@@ -173,8 +174,9 @@ export class Sync {
 
   async #exchange() {
     const base = this.#read(baseKey), sent = this.#items(base), passcode = this.store.getItem('glint-passcode');
-    // The first time, look before sending, so that nothing ends up there twice.
-    const body = JSON.stringify({ passcode, ...base && { store: base.store, version: base.version, changes: changes(base, sent) } });
+    // The first time, look before sending, so that nothing ends up there twice. The same goes for a kind that is new here.
+    const kinds = Object.keys(keys), met = base?.kinds ?? first, all = kinds.every(kind => met.includes(kind));
+    const body = JSON.stringify({ passcode, kinds, ...base && { store: base.store, ...all && { version: base.version }, changes: changes(base, sent).filter(({ kind }) => met.includes(kind)) } });
     const response = await this.ask(new URL('shared', this.server), {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(10 * second),
       keepalive: body.length < 20000  // Arrives even if you close the page. Browsers refuse long ones.
@@ -194,9 +196,11 @@ export class Sync {
     if (same && same.version > answer.version) return void (this.#at = this.now() + second);
     const local = this.#items(agreed), merged = merge(same, sent, local, answer, this.prefer);
     const changed = this.#save(local, merged.items, answer.items);
+    // An older voice server doesn't say which kinds it takes.
+    merged.base.kinds = answer.kinds ?? first;
     this.#write(baseKey, merged.base);
     this.#seen = this.#raw();
-    if (!same) this.#at = 0;
+    if (!same || merged.base.kinds.some(kind => !(same.kinds ?? first).includes(kind))) this.#at = 0;
     if (changed.length) this.onChange(changed);
   }
 }

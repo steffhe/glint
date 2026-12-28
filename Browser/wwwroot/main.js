@@ -64,7 +64,7 @@ function hint() {
     case todayPage: return today.choosable ? 'Tap the stop for your lines · A departure for when to leave' : at < 1 ? 'Swipe up for your day' : at > 1 ? 'Swipe down for your day' : 'Swipe up for departures · Down for trains';
     case pad: return at < notes.below ? 'Swipe up for your notes · Tap one to change it' : 'Swipe down for your reminders · Tap one to change it';
     case music: return !player.source ? 'Swipe for more' : at < 1 ? 'Swipe up for the song' : at > 1 ? 'Swipe down for the song' : 'Swipe up for your lists · Down for volume';
-    case video: return youtube.found?.length ? 'Hold a video to save it' : youtube.videos.length ? 'Hold a video to change it' : 'Swipe for more';
+    case video: return youtube.entries.length ? 'Hold a video for more' : 'Swipe for more';
     case keys: return last ? 'Swipe down for more keys · Hold one to change it' : 'Swipe up for more keys · Hold one to change it';
     case code: return !github.data ? 'Swipe for more' : at < 1 ? 'Swipe up for builds and pull requests' : 'Tap one to open it on GitHub';
     case mind: return !memory.notes ? 'Swipe for more' : at < memory.talks ? 'Swipe up for what we’ve talked about' : 'Swipe down for what I know about you';
@@ -637,7 +637,7 @@ function working() {
     case clockPage: return calendar.state === 'asking' && calendar.pager.page > 2;
     case todayPage: return today.busy > 0;
     case music: return Boolean(player.turn);
-    case video: return Boolean(youtube.turn);
+    case video: return youtube.busy;
     case keys: return today.busy > 0 || Boolean(github.glanced && github.asking && !github.data);
     case code: return Boolean(github.asking && !github.data);
     case mind: return Boolean(memory.loading && !memory.notes);
@@ -1089,7 +1089,7 @@ function connect() {
     })
   });
   youtube = new YouTube($('youtube'), {
-    dialog: $('video'), connectDialog: $('connect-youtube'), tv: $('tv')
+    dialog: $('video'), connectDialog: $('connect-youtube'), moreDialog: $('more-video'), channelDialog: $('follow'), tv: $('tv')
   }, $('stage'), {
     server: voiceServer, onNote: note, enabled: () => pager?.page === video,
     onChange: () => { if (pager.page === video && $('hint').classList.contains('resting')) say(); },
@@ -1186,7 +1186,8 @@ function connect() {
       if (page === clockPage && $('clock').style.visibility === 'hidden') calendar.home();
       if (page === todayPage && $('today').style.visibility === 'hidden') today.home();
       youtube.close();
-      if (page === video && $('youtube').style.visibility === 'hidden') youtube.home();
+      youtube.shown = page === video;
+      if (youtube.shown && $('youtube').style.visibility === 'hidden') youtube.home();
       github.shown = page === code;
       if (github.shown && $('github').style.visibility === 'hidden') github.home();
       memory.shown = page === mind;
@@ -1198,6 +1199,7 @@ function connect() {
       game.look();
       memory.look();
       today.look();
+      youtube.update();
       github.look();
       player.tick();
       if ($('hint').classList.contains('resting') || noted) say();
@@ -1296,6 +1298,7 @@ function connect() {
       if (kinds.includes('todo')) today.refresh();
       if (kinds.includes('reminder') || kinds.includes('note')) notes.refresh();
       if (kinds.includes('chess')) game.refresh();
+      if (kinds.includes('video') || kinds.includes('channel')) youtube.refresh();
     }
   });
   sync.start();

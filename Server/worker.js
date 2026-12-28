@@ -1,14 +1,15 @@
 // Trades a passcode for a short-lived Gemini Live token, so the API key never
 // reaches the browser. Audio goes straight from the page to Google, not through here.
 // The same passcode opens the calendars, GitHub and YouTube's search, whose links and keys stay here too,
-// what Glint remembers, how your AI coding sessions are doing, and the reminders, notes, to-dos and chess
-// your devices share. It also sends notifications to the devices that
-// want them, and hands your devices the Client ID of your Spotify app, which is not a secret.
+// what Glint remembers, how your AI coding sessions are doing, and the reminders, notes, to-dos, chess
+// and YouTube lists your devices share. It also sends notifications to the devices that want them,
+// and hands your devices the Client ID of your Spotify app, which is not a secret.
 import { heard, learn, recall, told } from './memory.js';
 export { Memory } from './memory.js';
 import { share } from './shared.js';
 export { Shared } from './shared.js';
 import { github } from './github.js';
+import { youtube } from './youtube.js';
 import { linked, read } from './calendars.js';
 import { agents, reportKey } from './agents.js';
 export { Agents } from './agents.js';
@@ -320,7 +321,7 @@ export default {
       }
     }
     if (pathname === '/videos')
-      return env.YOUTUBE_API_KEY ? videos(env.YOUTUBE_API_KEY.trim(), search, request.cf?.country, reply) : reply(404, { error: 'missing' });
+      return env.YOUTUBE_API_KEY ? videos(env.YOUTUBE_API_KEY.trim(), { ...ask, handle, search }, request.cf?.country, reply) : reply(404, { error: 'missing' });
     if (pathname === '/spotify') {
       const app = env.SPOTIFY_CLIENT_ID?.trim();
       if (!app) return reply(404, { error: 'missing' });
@@ -421,27 +422,16 @@ async function events(link, headers, reply) {
   return reply(502, { error: 'calendar' });
 }
 
-// Finds videos that may play outside YouTube, and in your country.
-async function videos(key, search, country, reply) {
-  const text = typeof search === 'string' ? search.trim().slice(0, 100) : '';
-  if (!text) return reply(400, { error: 'search' });
-  const query = new URLSearchParams({
-    part: 'snippet', type: 'video', videoEmbeddable: 'true', videoSyndicated: 'true', maxResults: '12', q: text,
-    ...(/^(?!XX)[A-Z]{2}$/.test(country) && { regionCode: country }),
-  });
+// Asks YouTube, and says what went wrong in one word.
+async function videos(key, ask, country, reply) {
   try {
-    const response = await fetch(`https://youtube.googleapis.com/youtube/v3/search?${query}`, { headers: { 'x-goog-api-key': key } });
-    const answer = await response.json();
-    if (response.ok) return reply(200, {
-      videos: (answer.items ?? []).filter(({ id }) => id?.videoId).map(({ id, snippet }) => ({ video: id.videoId, name: snippet.title })),
-    });
-    const reason = answer.error?.errors?.[0]?.reason;
-    console.error('YouTube refused a search', response.status, reason);
-    if (response.status === 429 || /quota|limit/i.test(reason)) return reply(503, { error: 'quota' });
+    const answer = await youtube(key, ask, country);
+    return answer ? reply(200, answer) : reply(400, { error: 'search' });
   } catch (error) {
-    console.error('YouTube search failed', error.message);
+    // The message never holds the key.
+    console.error('YouTube failed', error.message);
+    return error.quota ? reply(503, { error: 'quota' }) : reply(502, { error: 'youtube' });
   }
-  return reply(502, { error: 'youtube' });
 }
 
 function setup(model, handle, timeZone, notes, careful) {
