@@ -2201,6 +2201,37 @@ def unheard(page, name, press):
     page.evaluate("restore()")
 
 
+def echoing(page, name, press, gemini):
+    """Glint's own voice comes back from the speakers. It must not take that for you, but still hear you talk over it."""
+    page.evaluate("""() => { const media = navigator.mediaDevices, ask = media.getUserMedia, connect = AudioNode.prototype.connect; let room;
+        AudioNode.prototype.connect = function (to, ...more) {
+            if (to instanceof AudioDestinationNode) { const { context } = this, air = context.createDelay(1), level = context.createGain();
+                room = context.createMediaStreamDestination(); air.delayTime.value = .12; level.gain.value = .4;
+                connect.call(this, air); connect.call(air, level); connect.call(level, room); }
+            return connect.call(this, to, ...more); };
+        media.getUserMedia = async () => room.stream;
+        window.interrupt = () => { const you = room.context.createOscillator(); connect.call(you, room); you.start(); you.stop(room.context.currentTime + 1); };
+        window.restore = () => { media.getUserMedia = ask; AudioNode.prototype.connect = connect; }; }""")
+    talk = page.locator("#talk")
+    gemini.mute = True
+    press("#talk")
+    expect(talk).to_have_text("End talk")
+    page.wait_for_timeout(500)
+    # Four seconds of something that rises and falls like a voice.
+    sound = struct.pack("<96000h", *(int(9000 * (.55 + .45 * math.sin(i / 1900)) * math.sin(i / 9)) for i in range(96000)))
+    gemini.loud = 0
+    gemini.send(serverContent=dict(modelTurn=dict(parts=[dict(inlineData=dict(mimeType="audio/pcm;rate=24000", data=base64.b64encode(sound).decode()))])))
+    page.wait_for_timeout(2300)
+    assert gemini.loud == 0, f"Glint heard itself {gemini.loud} times"
+    page.evaluate("interrupt()")
+    page.wait_for_timeout(1000)
+    assert gemini.loud > 5, f"Only {gemini.loud} pieces of you got through"
+    press("#talk")
+    expect(talk).to_have_text("Talk")
+    page.evaluate("restore()")
+    gemini.mute = False
+
+
 def by_camera(page, name, press, gemini):
     """The camera opens with a tap or by voice, sends pictures only while you speak, and closes with the conversation."""
     sight, look, hint = page.locator("#sight"), page.locator("#look"), page.locator("#hint")
@@ -2882,6 +2913,7 @@ with sync_playwright() as pw:
             petting(page, name)
             by_name(page, name, press, gemini)
             unheard(page, name, press)
+            echoing(page, name, press, gemini)
             by_camera(page, name, press, gemini)
             in_writing(page, name, press, gemini)
             coding(page, name, press, gemini)
