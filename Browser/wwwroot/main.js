@@ -18,6 +18,7 @@ import { GitHub } from './github.js';
 import { YouTube } from './youtube.js';
 import { Memory } from './memory.js';
 import { Notes } from './notes.js';
+import { Planner } from './plan.js';
 import { Game } from './game.js';
 import { sound } from './sound.js';
 import { voice } from './voice.js';
@@ -35,7 +36,7 @@ const touch = $('touch');
 const exit = $('exit');
 const loading = $('loading');
 const preference = matchMedia('(prefers-reduced-motion: reduce)');
-let reduced = preference.matches, bare = false, api, frame, last, exitTimer, pager, clock, nightClock, calendar, timer, today, player, github, youtube, memory, notes, game, keypad, focus, actions, alerts, star, sync, agents, push, camera, ear;
+let reduced = preference.matches, bare = false, api, frame, last, exitTimer, pager, clock, nightClock, calendar, timer, today, player, github, youtube, memory, notes, game, keypad, focus, actions, alerts, star, sync, agents, push, camera, ear, planner;
 
 function options() {
   api.Options(reduced);
@@ -64,7 +65,7 @@ function hint() {
   const at = inside(pager.page)?.page, last = at === inside(pager.page)?.pages.length - 1;
   switch (pager.page) {
     case clockPage: return ['Swipe up for the clock', 'Swipe up for the calendar · Down for a timer',
-      voiceServer ? 'Tap a day to see what’s on · Swipe up for your events' : 'Swipe down for the clock'][at] ?? 'Swipe down for the calendar';
+      voiceServer ? 'Tap a day to see what’s on · Swipe up for your events' : 'Swipe down for the clock'][at] ?? 'Press + for a new event · Swipe down for the calendar';
     case todayPage: return today.choosable ? 'Tap the stop for your lines · A departure for when to leave' : at < 1 ? 'Swipe up for your day' : at > 1 ? 'Swipe down for your day' : 'Swipe up for departures · Down for trains';
     case pad: return at < notes.below ? 'Swipe up for your notes · Tap one to change it' : 'Swipe down for your reminders · Tap one to change it';
     case music: return !player.source ? 'Swipe for more' : at < 1 ? 'Swipe up for the song' : at > 1 ? 'Swipe down for the song' : 'Swipe up for your lists · Down for volume';
@@ -1091,8 +1092,23 @@ function connect() {
   clock = new Clock($('time'));
   nightClock = new Clock($('night'));
   timer = new Timer($('timer'), { onDone: timeUp });
+  let saving = false;  // A new event is open in your real calendar.
+  planner = new Planner($('plan'), {
+    onOpen: (where, url) => {
+      saving = true;
+      window.open(url, '_blank', 'noopener');
+      say(`Press Save in ${where === 'google' ? 'Google Calendar' : 'Outlook'} · It can take a while to show up here`);
+      noted = true;
+    }
+  });
+  // Look for it when you come back.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !saving) return;
+    saving = false;
+    calendar.events.asked = 0;
+  });
   calendar = new Calendar($('clock'), $('events'), $('stage'), {
-    server: voiceServer, enabled: () => pager?.page === clockPage, onNote: note,
+    server: voiceServer, enabled: () => pager?.page === clockPage, onNote: note, onPlan: day => planner.ask(day),
     onChange: () => {
       soonUntil = 0;
       today?.show();
@@ -1369,7 +1385,7 @@ function connect() {
     openAbout(data.about);
   });
   setInterval(checkAlerts, 1000);
-  actions = voice({ go: open, timer, calendar, today, youtube, github, memory, notes, game,
+  actions = voice({ go: open, timer, calendar, today, youtube, github, memory, notes, game, planner,
     leave: how => {
       if (talk?.voice) talk.finish(how);
       return Boolean(talk?.voice);

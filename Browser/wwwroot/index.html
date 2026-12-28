@@ -250,6 +250,28 @@
       </div>
     </form>
   </dialog>
+  <dialog id="plan" aria-labelledby="plan-title">
+    <form method="dialog">
+      <h2 id="plan-title">New event</h2>
+      <label>What is it? <input name="title" maxlength="200" pattern=".*\S.*" autocomplete="off" required></label>
+      <div class="pair">
+        <label>Day <input name="date" type="date" required></label>
+        <label hidden>Last day <input name="last" type="date" required disabled></label>
+      </div>
+      <div class="pair times">
+        <label>Starts <input name="time" inputmode="numeric" maxlength="5" placeholder="16:00" autocomplete="off" required></label>
+        <label>Ends <input name="end" inputmode="numeric" maxlength="5" placeholder="17:00" autocomplete="off" required></label>
+      </div>
+      <label class="switch"><input type="checkbox" name="whole"> Whole day</label>
+      <label>Place, if any <input name="place" maxlength="200" autocomplete="off"></label>
+      <p class="where">Your calendar opens with this filled in. Press Save there.</p>
+      <div class="actions">
+        <button type="submit" value="google" class="primary">Google</button>
+        <button type="submit" value="outlook">Outlook</button>
+        <button type="submit" value="cancel" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="connect-github" aria-labelledby="github-title">
     <form method="dialog">
       <h2 id="github-title">Your GitHub</h2>

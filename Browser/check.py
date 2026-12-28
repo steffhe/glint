@@ -1082,6 +1082,56 @@ def views(page, name, press, touch, at):
     expect(page.locator("[aria-label=Departures] .stop").first).to_have_text("Departures · Oslo S")
 
 
+def planning(page, name, press):
+    """A new event opens filled in in the calendar you choose, which here is only an address."""
+    page.evaluate("window.opened = []; window.realOpen = window.open; window.open = url => { opened.push(url); return null; }; null")
+    form, day = page.locator("#plan"), date.today() + timedelta(9)
+    field = lambda what: form.locator(f"[name={what}]")
+    opened = lambda: parse_qs(urlparse(page.evaluate("opened.at(-1)")).query)
+    press(".agenda:not([inert]) .head button")
+    expect(field("date")).to_have_value(date.today().isoformat())
+    press("#plan [value=google]")
+    expect(form).to_be_visible()  # It has no title yet.
+    field("title").fill("Middag & kino")
+    field("date").fill(day.isoformat())
+    field("time").fill("fire")
+    press("#plan [value=google]")
+    assert field("time").evaluate("e => e.validationMessage") == "Write the time like 16:00."
+    field("end").fill("20:30")
+    field("time").fill("19")
+    field("end").focus()
+    field("end").fill("0100")
+    field("place").fill("Storgata 1, Oslo")
+    page.wait_for_timeout(700)
+    assert form.evaluate("e => e.scrollWidth <= e.clientWidth")
+    page.screenshot(path=f"screens/{name}-new-event.png")
+    press("#plan [value=google]")
+    expect(form).to_be_hidden()
+    expect(page.locator("#hint")).to_contain_text("Press Save in Google Calendar")
+    link = opened()
+    assert link["text"] == ["Middag & kino"] and link["location"] == ["Storgata 1, Oslo"], link
+    # In UTC, whatever the time zone of the device.
+    utc = page.evaluate("day => [new Date(`${day}T19:00`), new Date(new Date(`${day}T19:00`).setHours(25))].map(each => each.toISOString().replace(/[-:]|\\.\\d+/g, '')).join('/')", day.isoformat())
+    assert link["dates"] == [utc], (link, utc)
+    # A whole day has no times, and Google counts up to the next.
+    press(".agenda:not([inert]) .head button")
+    field("title").fill("Hyttetur")
+    field("date").fill(day.isoformat())
+    field("whole").check()
+    expect(field("time")).to_be_hidden()
+    field("last").fill((day + timedelta(2)).isoformat())
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-new-event-days.png")
+    press("#plan [value=google]")
+    assert opened()["dates"] == [f"{day:%Y%m%d}/{day + timedelta(3):%Y%m%d}"], opened()
+    press(".agenda:not([inert]) .head button")
+    expect(field("time")).to_be_visible()
+    press("#plan [value=cancel]")
+    expect(form).to_be_hidden()
+    assert page.evaluate("opened.length") == 2, page.evaluate("opened")
+    page.evaluate("window.open = realOpen; null")
+
+
 def lost_tap(page, press):
     """A finger that taps presses the button once, whether Chrome sends the click or forgets it."""
     motion = page.locator("#motion")
@@ -1281,13 +1331,13 @@ def widgets(page, name, press, gemini):
     # Below the month: events, once the calendars are connected.
     swipe(page, -1, touch, vertical=True)
     level(page, 3, "clock")
-    press(".agenda button")
+    press(".agenda>button")
     page.screenshot(path=f"screens/{name}-calendars-setup.png")
     page.locator("#events [name=passcode]").fill("sparkle")
     press("#events .primary")
     expect(page.locator("#hint")).to_contain_text("no calendar links")
     gemini.linked = True
-    press(".agenda button")
+    press(".agenda>button")
     press("#events .primary")
     rows = page.locator(".agenda .event")
     expect(rows).to_have_count(8)
@@ -1297,6 +1347,7 @@ def widgets(page, name, press, gemini):
     expect(rows.nth(3)).to_have_text(re.compile("18:00Trening$"))
     page.wait_for_timeout(700)
     page.screenshot(path=f"screens/{name}-events.png")
+    planning(page, name, press)
     swipe(page, -1, touch, vertical=True)
     level(page, 4, "clock")
     for _ in range(2):
@@ -1798,6 +1849,18 @@ def by_voice(page, name, press, gemini):
     assert saved["saved"]["time"] == "23:59" and saved["saved"]["day"].startswith(ahead.strftime("%A")), saved
     page.wait_for_timeout(700)
     page.screenshot(path=f"screens/{name}-ask-reminder.png")
+    planned = call("plan_event", action="fill", title="Tannlege", date=ahead.isoformat(), time="10:00", place="Storgata 1")
+    at(1, 3, "clock")
+    assert not planned["saved"] and planned["form"]["from"] == "10:00" and planned["form"]["to"] == "11:00", planned
+    expect(page.locator("#plan [name=title]")).to_have_value("Tannlege")
+    # Correcting it by voice fills in the same form again.
+    call("plan_event", action="fill", title="Tannlege", date=ahead.isoformat(), time="12:30", minutes=45)
+    expect(page.locator("#plan [name=end]")).to_have_value("13:15")
+    expect(page.locator("#plan [name=place]")).to_have_value("")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-ask-event.png")
+    call("plan_event", action="cancel")
+    expect(page.locator("#plan")).to_be_hidden()
     assert "time" in call("change_reminder", action="add", text="Ringe pappa")["problem"]
     assert "Ringe pappa" not in str(call("change_reminder", action="delete", text="pappa"))
     assert call("change_note", action="add", text="Wifi-ruteren står i boden") == dict(saved=True)
