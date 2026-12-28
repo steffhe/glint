@@ -1,10 +1,13 @@
 // A conversation with Gemini Live. The voice server in Server/ trades the passcode for a
 // short-lived token, then audio streams straight to Google and back. A written conversation
 // uses no microphone: Gemini still speaks, its transcript is shown, and the sound is optional.
+import { openMic, Silence } from './mic.js';
+
 const live = 'wss://generativelanguage.googleapis.com/ws/' +
   'google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
 const quietLimit = 180000;
 const patience = 8000;
+const faint = 30;  // Weaker sound than this is no voice.
 // The free limit counts tokens per minute, and every answer counts the whole conversation again.
 // It therefore clears by itself, and a shorter conversation stays under it afterwards.
 const pauses = [20000, 20000, 25000], careful = 600000;
@@ -35,8 +38,8 @@ function decode(text) {
 }
 
 export class Talk {
-  #server; #passcode; #onWords; #onHeard; #onFeeling; #onAction; #onPause; #onEnd;
-  #context; #stream; #input; #output; #socket; #handle;
+  #server; #passcode; #onWords; #onHeard; #onFeeling; #onAction; #onPause; #onSlow; #onSilent; #onEnd;
+  #context; #stream; #source; #capture; #silence; #input; #output; #socket; #handle;
   #samples = new Float32Array(2048);
   #sources = new Set();
   #playUntil = 0;
@@ -64,7 +67,7 @@ export class Talk {
   ready = false;
   paused = false;
 
-  constructor(server, passcode, { voice = true, handle, before, onWords, onHeard, onFeeling, onAction, onPause, onEnd }) {
+  constructor(server, passcode, { voice = true, handle, before, onWords, onHeard, onFeeling, onAction, onPause, onSlow, onSilent, onEnd }) {
     this.voice = voice;
     this.#handle = handle;
     this.#before = before;
@@ -76,6 +79,8 @@ export class Talk {
     this.#onFeeling = onFeeling;
     this.#onAction = onAction;
     this.#onPause = onPause;
+    this.#onSlow = onSlow;
+    this.#onSilent = onSilent;
     this.#onEnd = onEnd;
   }
 
@@ -132,24 +137,47 @@ export class Talk {
     const context = new AudioContext();
     this.#listen(context);
     try {
-      this.#stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      });
+      const stream = this.#stream = await this.#openMic();
       await context.audioWorklet.addModule('./capture.js');
-      const source = context.createMediaStreamSource(this.#stream);
       this.#input = context.createAnalyser();
-      const capture = new AudioWorkletNode(context, 'capture', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
+      const capture = this.#capture = new AudioWorkletNode(context, 'capture', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
       capture.port.onmessage = e => this.#hear(e.data);
-      source.connect(this.#input);
-      source.connect(capture);
-      this.#stream.getAudioTracks()[0].onended = () => this.stop('microphone');
+      this.#attach(stream);
       await this.#connect();
       this.#lastExchange = performance.now();
       this.ready = true;
+      this.#silence = new Silence(this.#stream, this.#onSilent, faint);
     } catch (error) {
       this.#close();
       throw error;
     }
+  }
+
+  #openMic() { return openMic({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }, this.#onSlow); }
+
+  // Listens to this microphone instead of the one before.
+  #attach(stream) {
+    this.#source?.disconnect();
+    if (stream !== this.#stream) this.#release();
+    this.#stream = stream;
+    this.#source = this.#context.createMediaStreamSource(stream);
+    this.#source.connect(this.#input);
+    this.#source.connect(this.#capture);
+    stream.getAudioTracks()[0].onended = () => this.stop('microphone');
+  }
+
+  #release() {
+    this.#silence?.end();
+    for (const track of this.#stream?.getTracks() ?? []) { track.onended = null; track.stop(); }
+  }
+
+  // You chose another microphone while you talk.
+  async change() {
+    if (!this.voice || !this.ready) return;
+    const stream = await this.#openMic();
+    if (this.#ended) return stream.getTracks().forEach(track => track.stop());
+    this.#attach(stream);
+    this.#silence = new Silence(stream, this.#onSilent, faint);
   }
 
   // Call on every frame. Gives the loudness of both voices. A negative voice means Glint is silent.
@@ -184,7 +212,7 @@ export class Talk {
     this.#ended = true;
     this.ready = false;
     this.#drop();
-    for (const track of this.#stream?.getTracks() ?? []) { track.onended = null; track.stop(); }
+    this.#release();
     if (this.#context && this.#context.state !== 'closed') this.#context.close();
   }
 
@@ -201,6 +229,7 @@ export class Talk {
   }
 
   #hear(sound) {
+    this.#silence?.hear(sound);
     const pieces = this.#before?.() ?? [sound];
     this.#before = null;
     if (this.#held) {

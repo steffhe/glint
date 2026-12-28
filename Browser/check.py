@@ -2140,6 +2140,47 @@ def by_name(page, name, press, gemini):
     page.evaluate("() => { navigator.mediaDevices.getUserMedia = ask; }")
 
 
+def unheard(page, name, press):
+    """A microphone without any sound is named, and you can choose another one."""
+    page.evaluate("""() => { const context = new AudioContext(), media = navigator.mediaDevices, ask = media.getUserMedia.bind(media), list = media.enumerateDevices.bind(media);
+        window.wanted = []; window.tone = null; window.restore = () => { media.getUserMedia = ask; media.enumerateDevices = list; };
+        media.enumerateDevices = async () => [['default', 'Default - Headset (Quiet)'], ['a', 'Headset (Quiet)'], ['b', 'Webcam (Loud) (046d:0825)']]
+            .map(([deviceId, label]) => ({ kind: 'audioinput', deviceId, label }));
+        media.getUserMedia = async ({ audio }) => { const id = audio.deviceId?.ideal ?? 'a', to = context.createMediaStreamDestination(); wanted.push(id);
+            if (id === 'b') { const from = context.createOscillator(); from.connect(to); from.start(); }
+            Object.defineProperty(to.stream.getAudioTracks()[0], 'label', { value: id === 'a' ? 'Default - Headset (Quiet)' : 'Webcam (Loud)' });
+            return to.stream; }; }""")
+    hint, talk = page.locator("#hint"), page.locator("#talk")
+    silent = "No sound from Headset (Quiet). Is it muted? You can choose another in Settings."
+    press("#talk")
+    expect(talk).to_have_text("End talk")
+    expect(hint).to_have_text(silent, timeout=9000)
+    assert page.locator("#hint").is_visible()
+    page.screenshot(path=f"screens/{name}-silent.png")
+    # Another one takes over in the middle of the conversation.
+    page.keyboard.press(",")
+    pick = page.locator("#settings [name=mic]")
+    expect(pick.locator("option")).to_have_text(["Your browser’s choice", "Headset (Quiet)", "Webcam (Loud)"])
+    pick.scroll_into_view_if_needed()
+    page.screenshot(path=f"screens/{name}-microphones.png")
+    pick.select_option("b")
+    page.wait_for_function("wanted.join() === 'a,b'")
+    press("#settings .actions button")
+    expect(page.locator("#status")).to_have_text("Listening", timeout=8000)
+    press("#talk")
+    expect(talk).to_have_text("Talk")
+    # Your choice is kept, and "Hey Glint" uses it too.
+    page.keyboard.press("h")
+    expect(hint).to_contain_text("Say “Hey Glint”", timeout=30000)
+    assert page.evaluate("wanted.join()") == "a,b,b"
+    page.evaluate("localStorage.removeItem('glint-mic')")
+    page.keyboard.press("h")
+    page.keyboard.press("h")
+    expect(hint).to_have_text(silent, timeout=30000)
+    page.keyboard.press("h")
+    page.evaluate("restore()")
+
+
 def by_camera(page, name, press, gemini):
     """The camera opens with a tap or by voice, sends pictures only while you speak, and closes with the conversation."""
     sight, look, hint = page.locator("#sight"), page.locator("#look"), page.locator("#hint")
@@ -2820,6 +2861,7 @@ with sync_playwright() as pw:
             settling(page, name, press, gemini)
             petting(page, name)
             by_name(page, name, press, gemini)
+            unheard(page, name, press)
             by_camera(page, name, press, gemini)
             in_writing(page, name, press, gemini)
             coding(page, name, press, gemini)

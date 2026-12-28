@@ -25,13 +25,15 @@ Tap the face to celebrate or wake Glint, or [stroke it](#touch). Drag to guide t
 
 Turn on **Mic** behind the star (or press V) and talk. Glint listens while you speak, the waves beside its eyes follow your volume, and speech wakes it from sleep. The page only measures loudness. Audio is never recorded and never leaves your device. The microphone starts off and turns off when you hide the tab. With motion off, Glint still switches to listening but the waves stay still.
 
+If no sound at all comes from the microphone for five seconds, Glint says so and names it, here as well as in [Talk](#real-conversation) and with **Hey Glint**. It is often muted, or not the one you speak into. Pick another in the settings. `mic.js` opens the microphone for all three.
+
 ### Settings
 
 Tap the star and then **Settings** (or press the comma key) to find everything you can set:
 
 - **Passcode:** type it once here instead of in each view. Glint checks it before saving it. **Remove** makes this device forget it, along with what it opened, and turns off the notifications here. Your reminders, notes and to-dos stay.
 - **Connections:** Spotify, your calendars, GitHub, YouTube and AI coding. Each one says how it is doing, with a button if something is missing or wrong. For YouTube, Glint only checks that the Worker has a key, because a real search would use up some of the day's.
-- **Alerts and voice:** what Glint tells you by itself, also [when it is closed](#glint-as-an-app), **Hey Glint**, subtitles and reading answers aloud.
+- **Alerts and voice:** what Glint tells you by itself, also [when it is closed](#glint-as-an-app), **Hey Glint**, subtitles, reading answers aloud and which microphone to use. The microphones are listed once your browser may use one.
 - **Pages and motion:** [your pages](#your-pages), and motion on or off.
 
 Every device has its own settings. `settings.js` shows them, while each part keeps its own.

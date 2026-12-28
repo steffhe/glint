@@ -1,6 +1,7 @@
 import { Talk } from './talk.js';
 import { Camera } from './camera.js';
 import { Ear } from './ear.js';
+import { openMic, Silence, trouble, troubles } from './mic.js';
 import { Pager } from './pager.js';
 import { Clock, hour } from './clock.js';
 import { Calendar } from './calendar.js';
@@ -47,6 +48,8 @@ function options() {
   $('chase').disabled = reduced || Boolean(talk?.voice);
 }
 
+const asking = 'Waiting for the microphone. Is your browser asking to use it?';
+
 // The microphone feeds a volume meter in this tab. Audio is never recorded or sent.
 let mic;
 const samples = new Float32Array(2048);
@@ -88,6 +91,7 @@ function showMic(on, problem) {
 
 function micOff(problem) {
   if (mic) {
+    mic.silence.end();
     for (const track of mic.stream.getTracks()) track.stop();
     mic.context.close();
     mic = null;
@@ -104,21 +108,18 @@ async function micOn() {
   const context = new AudioContext();
   try {
     context.resume();
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false }
-    });
+    const stream = await openMic({ echoCancellation: true, noiseSuppression: true, autoGainControl: false }, () => say(asking));
     const meter = context.createAnalyser();
     meter.fftSize = samples.length;
     const source = context.createMediaStreamSource(stream);
     source.connect(meter);
-    mic = { context, stream, source, meter };
+    mic = { context, stream, source, meter, silence: new Silence(stream, problem => showMic(true, problem)) };
     stream.getAudioTracks()[0].onended = () => micOff('The microphone was disconnected.');
     if (document.hidden) micOff();
     else showMic(true);
   } catch (error) {
     context.close();
-    showMic(false, error.name === 'NotAllowedError' ? 'Microphone blocked. Allow it in your browser’s site settings.'
-      : error.name === 'NotFoundError' ? 'No microphone found.' : 'The microphone couldn’t start.');
+    showMic(false, troubles[trouble(error)] ?? troubles.NotReadableError);
   } finally {
     $('mic').disabled = false;
   }
@@ -135,8 +136,7 @@ const problems = {
   server: 'Couldn’t reach the voice server.',
   microphone: 'The microphone was disconnected.',
   quiet: 'It got quiet, so Glint stopped listening.',
-  NotAllowedError: 'Microphone blocked. Allow it in your browser’s site settings.',
-  NotFoundError: 'No microphone found.'
+  ...troubles
 };
 
 function showTalk(state, message, problem) {
@@ -424,7 +424,9 @@ async function talkOn(passcode, voice = true) {
   forgot = false;
   const next = talk = new Talk(voiceServer, passcode, {
     voice, handle, before: voice && ear.caught ? () => ear.take() : null, onWords: heard, onHeard: text => memory.hear('you', text), onFeeling: feel, onAction: actions,
-    onPause: (...how) => { if (talk === next) pause(...how); }, onEnd: reason => talkOff(next, reason)
+    onPause: (...how) => { if (talk === next) pause(...how); }, onEnd: reason => talkOff(next, reason),
+    onSlow: () => { if (talk === next && !next.ready) showTalk('wait', asking); },
+    onSilent: problem => { if (talk === next && !next.paused) showTalk('on', problem ?? 'There you are! I can hear you now', problem); }
   });
   attend();
   if (!voice) next.aloud = readsAloud();
@@ -444,7 +446,7 @@ async function talkOn(passcode, voice = true) {
     }
   } catch (error) {
     console.warn(error);
-    const reason = error.code && typeof error.code === 'string' ? error.code : error.name;
+    const reason = error.code && typeof error.code === 'string' ? error.code : trouble(error);
     if (reason === 'passcode') localStorage.removeItem('glint-passcode');
     talkOff(next, reason);
   }
@@ -462,6 +464,7 @@ function toggleTalk() {
 // "Hey Glint" starts a conversation. The microphone is on all the time then, but the sound stays on this device
 // until you say it. Glint only listens while you can see it and nothing else needs the microphone.
 let eager = false;
+const calling = 'Say “Hey Glint” · Heard only on this device until you say it';
 function attend() {
   const on = eager && !document.hidden && !talk?.voice && !youtube.playing;
   if (on === ear.on || ear.caught && !document.hidden) return;
@@ -526,6 +529,7 @@ function hear() {
   mic.meter.getFloatTimeDomainData(samples);
   let sum = 0;
   for (const sample of samples) sum += sample * sample;
+  if (sum) mic.silence.sound();
   api.Hear(Math.sqrt(sum / samples.length));
 }
 
@@ -1135,8 +1139,17 @@ function connect() {
   ear = new Ear({
     onHeard: called,
     onReady: () => {
-      if (!$('hint').textContent.startsWith('Getting ready')) return;
-      say('Say “Hey Glint” · Heard only on this device until you say it');
+      if (!$('hint').textContent.startsWith('Getting ready') && $('hint').textContent !== asking) return;
+      say(calling);
+      noted = true;
+    },
+    onSlow: () => {
+      say(asking);
+      noted = true;
+    },
+    onSilent: problem => {
+      settings.tell('hey', problem);
+      say(problem ?? calling, problem);
       noted = true;
     },
     onProblem: problem => {
@@ -1285,6 +1298,14 @@ function connect() {
     switches: {
       alerts: { on: alertsOn, set: on => { showAlerts(on); if (on) timer.prepare(); } },
       hey: pressed('hey'), subtitles: pressed('subtitles'), aloud: pressed('aloud'), moving: pressed('motion')
+    },
+    // Whatever is listening now goes on with the one you chose.
+    onMic: () => {
+      if (talk?.voice) talk.change().catch(error => say(troubles[trouble(error)] ?? troubles.NotReadableError, true));
+      else if (mic) {
+        micOff();
+        micOn();
+      } else if (ear.on) ear.start();
     },
     before: () => Promise.allSettled([push.stop(), memory.save()]),
     // What the old one was refused is worth asking for again.
