@@ -19,7 +19,7 @@ const problems = {
   device: 'Open Spotify on one of your devices and start a song first.'
 };
 const listAge = 10 * 60000;
-const perPage = 4;
+const perPage = 4, coversPerPage = 3;
 const longest = 20;
 const repeats = ['off', 'context', 'track'];
 // What you can leaf through below the song, and what a search finds.
@@ -446,7 +446,7 @@ export class Player {
       if (!this.spotify.canList) return allow('Allow playlists');
       if (!this.playlists) return [this.listPage('Finding your playlists…')];
       if (!this.playlists.length) return [this.listPage('No playlists yet')];
-      return this.pagesOf(this.playlists.map(list => ({ name: list.name, action: () => this.start(list) })));
+      return this.pagesOf(this.playlists.map(list => ({ name: list.name, image: list.image, action: () => this.start(list) })));
     }
     if (tab === 'recent' && !this.spotify.canRecall) return allow('Allow recent songs');
     const songs = this.fetched[tab]?.songs;
@@ -581,9 +581,10 @@ export class Player {
   }
 
   pagesOf(items) {
-    const pages = [];
-    for (let i = 0; i < items.length; i += perPage)
-      pages.push(this.listPage('', ...items.slice(i, i + perPage)));
+    // Spotify's lists have a cover on each row. File names stand two and two.
+    const pages = [], size = this.source === 'spotify' ? coversPerPage : perPage;
+    for (let i = 0; i < items.length; i += size)
+      pages.push(this.listPage('', ...items.slice(i, i + size)));
     return pages;
   }
 
@@ -615,10 +616,15 @@ export class Player {
       page.append(make('h3', 'Your files'));
     }
     if (note) page.append(make('p', note));
-    grid.className = items.length === 1 ? 'rows single' : 'rows';
-    grid.append(...items.map(({ name, detail, action, queue }) => {
+    grid.className = `rows${items[0]?.image !== undefined ? ' covers' : items.length === 1 ? ' single' : ''}`;
+    grid.append(...items.map(({ name, detail, image, action, queue }) => {
       const tile = document.createElement('div'), button = make('button', '', action);
       tile.className = 'tile';
+      if (image !== undefined) {
+        const picture = document.createElement(image ? 'img' : 'i');
+        if (image) Object.assign(picture, { src: image, alt: '', draggable: false });
+        button.append(picture);
+      }
       button.append(make('span', name));
       button.title = [name, detail].filter(Boolean).join(' · ');
       if (detail) button.append(make('small', detail));

@@ -22,12 +22,12 @@ function answering(answers) {
 
 test('A search survives the holes Spotify leaves', async () => {
   const { spotify } = answering({
-    tracks: { items: [null, { name: 'Take On Me', uri: 'spotify:track:1', artists: [{ name: 'a-ha' }], album: { uri: 'spotify:album:1' } }, { name: 'Gone', is_playable: false }] },
+    tracks: { items: [null, { name: 'Take On Me', uri: 'spotify:track:1', artists: [{ name: 'a-ha' }], album: { uri: 'spotify:album:1', images: [640, 300, 64].map(width => ({ width, url: `cover-${width}` })) } }, { name: 'Gone', is_playable: false }] },
     playlists: { items: [null, { name: 'Best of', uri: 'spotify:playlist:1', owner: {} }] }
   });
   const found = await spotify.search('a-ha');
-  assert.deepEqual(found.songs, [{ name: 'Take On Me', uri: 'spotify:track:1', detail: 'a-ha', album: 'spotify:album:1', plays: true }]);
-  assert.deepEqual(found.playlists, [{ name: 'Best of', uri: 'spotify:playlist:1', detail: '' }]);
+  assert.deepEqual(found.songs, [{ name: 'Take On Me', uri: 'spotify:track:1', image: 'cover-300', detail: 'a-ha', album: 'spotify:album:1', plays: true }]);
+  assert.deepEqual(found.playlists, [{ name: 'Best of', uri: 'spotify:playlist:1', image: '', detail: '' }]);
   assert.deepEqual([found.albums, found.artists, found.podcasts], [[], [], []]);
 });
 

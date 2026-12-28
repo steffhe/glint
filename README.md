@@ -173,7 +173,7 @@ The music widget shows what your Spotify account is playing, with its cover, and
 - **The song:** play, pause, skip, or tap or drag the line to jump. The plus saves the song to your Liked Songs, and the speaker moves the music to another device with Spotify open. Podcasts jump 15 seconds back or forward instead of skipping.
 - **Swipe down** for volume, shuffle, repeat and the sleep timer. Some devices don't let Spotify change their volume.
 - **Swipe up** for what is up next, what you heard recently and your first 20 playlists. Tap something further down the queue to skip to it, or a playlist to shuffle it.
-- **Search** for songs, albums, artists, playlists and podcasts. A song is followed by the rest of its album, and a podcast shows its newest episodes. The button beside a song or an episode adds it to the queue.
+- **Search** for songs, albums, artists, playlists and podcasts. Each result shows its picture. A song is followed by the rest of its album, and a podcast shows its newest episodes. The button beside a song or an episode adds it to the queue.
 
 The **sleep timer**, the moon, pauses the music after 15, 30, 45 or 60 minutes. Each press gives you more time, and the last one turns it off. It works only while Glint is open, so on a phone the screen has to stay on, for example in night mode. There is also a key for it on the [keypad](#keys).
 

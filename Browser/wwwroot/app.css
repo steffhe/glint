@@ -98,7 +98,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 .list nav{display:flex;align-items:center;justify-content:center;max-width:calc(80*var(--u))}
 .list nav a{display:grid;place-items:center;width:32px;height:32px;color:#fff}
 .list nav svg{width:22px;height:22px}
-.list nav button{min-height:0;height:max(34px,calc(8*var(--u)));padding:0 max(5px,calc(1.7*var(--u)));border:0;background:none;color:#9caec3;font-size:max(12px,calc(3.1*var(--u)))}
+.list nav button{min-height:0;height:max(34px,calc(7.4*var(--u)));padding:0 max(5px,calc(1.7*var(--u)));border:0;background:none;color:#9caec3;font-size:max(12px,calc(3.1*var(--u)))}
 .list nav [aria-pressed=true]{color:var(--sky)}
 .rows{display:grid;grid-template-columns:repeat(2,calc(33*var(--u)));gap:max(6px,calc(1.8*var(--u)))}
 .tile{display:flex;min-width:0;height:max(44px,calc(11*var(--u)));border-radius:calc(5*var(--u));background:var(--panel)}
@@ -110,6 +110,15 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 .tile button:has(small) :is(span,small){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile small{font-size:max(11px,calc(2.3*var(--u)));font-weight:400;color:#acb7c8}
 .rows.single{grid-template-columns:calc(40*var(--u))}
+/* Spotify's covers are whole, still and barely rounded, with nothing on top of them. */
+.rows.covers{grid-template-columns:calc(68*var(--u))}
+.covers .tile{height:max(44px,calc(9.4*var(--u)));border-radius:calc(3*var(--u))}
+.covers .tile button:first-child{display:grid;grid-template-columns:auto minmax(0,1fr);grid-auto-flow:row;align-content:center;column-gap:calc(2.6*var(--u));justify-items:start;padding:0 calc(1*var(--u));border-radius:inherit;text-align:left;font-size:max(14px,calc(3.2*var(--u)))}
+.covers .tile button>:is(span,small){grid-column:2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.covers :is(img,i){grid-column:1;grid-row:1/3;align-self:center;width:max(36px,calc(7.6*var(--u)));height:max(36px,calc(7.6*var(--u)));object-fit:contain;border-radius:4px;background:#26344a;-webkit-user-drag:none}
+.covers button:not(:has(small)) :is(img,i){grid-row:1}
+.covers .tile button:hover{filter:none}
+.covers small{font-size:max(12px,calc(2.6*var(--u)))}
 .keys button{position:relative}
 .sources,.track{display:flex;align-items:center;justify-content:center;gap:8px}
 .sources button{padding:0 16px;border-radius:99px}
