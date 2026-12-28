@@ -1301,11 +1301,19 @@ function connect() {
     },
     // Whatever is listening now goes on with the one you chose.
     onMic: () => {
-      if (talk?.voice) talk.change().catch(error => say(troubles[trouble(error)] ?? troubles.NotReadableError, true));
+      const during = talk;
+      // What was said about the one before no longer holds.
+      if (talk?.voice) talk.change().then(name => {
+        if (name && talk === during && !talk.paused) showTalk('on', `Listening to ${name} now`);
+      }).catch(error => say(troubles[trouble(error)] ?? troubles.NotReadableError, true));
       else if (mic) {
         micOff();
         micOn();
-      } else if (ear.on) ear.start();
+      } else if (ear.on) {
+        say('Getting ready to listen for “Hey Glint”…');
+        noted = true;
+        ear.start();
+      }
     },
     before: () => Promise.allSettled([push.stop(), memory.save()]),
     // What the old one was refused is worth asking for again.

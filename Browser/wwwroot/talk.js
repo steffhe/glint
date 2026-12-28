@@ -1,7 +1,7 @@
 // A conversation with Gemini Live. The voice server in Server/ trades the passcode for a
 // short-lived token, then audio streams straight to Google and back. A written conversation
 // uses no microphone: Gemini still speaks, its transcript is shown, and the sound is optional.
-import { openMic, Silence } from './mic.js';
+import { openMic, Silence, tidy } from './mic.js';
 
 const live = 'wss://generativelanguage.googleapis.com/ws/' +
   'google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
@@ -171,13 +171,14 @@ export class Talk {
     for (const track of this.#stream?.getTracks() ?? []) { track.onended = null; track.stop(); }
   }
 
-  // You chose another microphone while you talk.
+  // You chose another microphone while you talk. Gives the name of the one that listens now.
   async change() {
     if (!this.voice || !this.ready) return;
     const stream = await this.#openMic();
     if (this.#ended) return stream.getTracks().forEach(track => track.stop());
     this.#attach(stream);
     this.#silence = new Silence(stream, this.#onSilent, faint);
+    return tidy(stream.getAudioTracks()[0].label);
   }
 
   // Call on every frame. Gives the loudness of both voices. A negative voice means Glint is silent.
