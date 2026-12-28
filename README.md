@@ -64,7 +64,7 @@ Swipe left or right on the face to go around a clock, Today, reminders and notes
 - **Timer** is above the clock. Swipe down, set the minutes and tap the drop to start or pause it. It empties as time runs out, and then Glint looks surprised and rings. Keep the page open, because a phone may not ring from a closed page or with the screen off.
 - **Today** shows the weather, your next event and a to-do list. Tap a to-do to tick it off. There is room for three, and the button beside them shows all of them and adds new ones. The list is saved in your browser and [shared with your other devices](#your-devices). Swipe up for departures from your stop in Norway, which you choose by tapping the weather. Swipe down for trains from another station. Tap the stop's name above either list to choose the lines and directions you take, and how many minutes you need to get there. What leaves sooner than that is not shown. Its list shows only trains, so buses that replace them are left out.
 - **Reminders and notes** keeps what Glint should remember for you. Press + to add a reminder, which can repeat, or [ask Glint](#real-conversation). Tap the circle when it is done, or the text to change it. Swipe up for your notes. Both are saved in your browser and [shared with your other devices](#your-devices).
-- **Music** controls [Spotify](#spotify), or plays audio files you choose from your device. The files are never uploaded, and you choose them again after a reload. Swipe down for volume, shuffle and repeat, and swipe up for your playlists or files. The up and down arrow keys work too, here and on the clock.
+- **Music** controls [Spotify](#spotify), or plays audio files you choose from your device. The files are never uploaded, and you choose them again after a reload. Swipe down for volume, shuffle, repeat and a sleep timer, and swipe up for your lists or files. The up and down arrow keys work too, here and on the clock.
 - **YouTube** finds videos when you [add a key](#youtube-search), and plays videos and playlists you save by pasting their links. Hold a result to save it, or a saved one to change or remove it. The list is saved in your browser. YouTube's own player opens in a plain screen, because [its rules](https://developers.google.com/youtube/terms/required-minimum-functionality) don't allow anything to cover it, and it may show ads. Some owners don't allow their videos outside YouTube, so there is a link to open them there. Music pauses when a video starts.
 - **Keys** is a [keypad](#keys) with nine keys on each layout. Swipe up for the next layout.
 - **GitHub** shows [your contributions](#your-github). Swipe up for the latest builds and for open pull requests, and tap one to open it.
@@ -96,7 +96,7 @@ The keypad has four layouts, and you swipe up or down between them:
 
 Hold a key, or right-click it, to choose something else for it or to remove it. Tap an empty one to fill it. A build key can follow the newest builds or always the same repository. Your keys are saved in your browser. A key that needs a station, a calendar or GitHub helps you connect it when you tap it.
 
-**Focus** starts the timer, 25 minutes unless you change the key, and turns on night mode, which shows how many minutes are left. Reminders, failed builds and AI sessions wait until it is over, but meetings and the departure you asked for still come through. Tap the key again to end it early. Your own timer length comes back afterwards.
+**Focus** starts the timer, 25 minutes unless you change the key, and turns on night mode, which shows how many minutes are left. Reminders, failed builds and AI sessions wait until it is over, but meetings and the departure you asked for still come through. The key can also have a Spotify playlist, which starts with Focus and pauses when the time is up. Tap the key again to end it early; the music then plays on. Your own timer length comes back afterwards.
 
 What the keys show is only kept up to date while you look at them. `keys.js` lists the layouts and everything a key can do, `keypad.js` draws them and `focus.js` keeps track of Focus.
 
@@ -168,7 +168,16 @@ When the page is closed, or the phone has stopped it because the screen is off, 
 
 ### Spotify
 
-The music widget shows what your Spotify account is playing and can play, pause, skip, change the volume, shuffle and repeat on whichever device is playing. Tap one of your first 20 playlists to shuffle it, or type in the search bar and tap a song to play it, followed by the rest of its album. Some devices don't let Spotify change their volume. Glint makes no Spotify sound itself. You need Spotify Premium and your own free app in Spotify's dashboard:
+The music widget shows what your Spotify account is playing, with its cover, and controls it on whichever device is playing. Glint makes no Spotify sound itself.
+
+- **The song:** play, pause, skip, or tap or drag the line to jump. The plus saves the song to your Liked Songs, and the speaker moves the music to another device with Spotify open. Podcasts jump 15 seconds back or forward instead of skipping.
+- **Swipe down** for volume, shuffle, repeat and the sleep timer. Some devices don't let Spotify change their volume.
+- **Swipe up** for what is up next, what you heard recently and your first 20 playlists. Tap something further down the queue to skip to it, or a playlist to shuffle it.
+- **Search** for songs, albums, artists, playlists and podcasts. A song is followed by the rest of its album, and a podcast shows its newest episodes. The button beside a song or an episode adds it to the queue.
+
+The **sleep timer**, the moon, pauses the music after 15, 30, 45 or 60 minutes. Each press gives you more time, and the last one turns it off. It works only while Glint is open, so on a phone the screen has to stay on, for example in night mode. There is also a key for it on the [keypad](#keys).
+
+You need Spotify Premium and your own free app in Spotify's dashboard:
 
 1. Swipe to **Music** and press **Connect Spotify**. It shows the steps and the Redirect URI to copy.
 2. Create an app in [Spotify's dashboard](https://developer.spotify.com/dashboard) with **Web API** and that Redirect URI, which is `https://steffhe.github.io/glint/` on the public site. It must match to the letter, also in small and capital letters.
@@ -178,7 +187,7 @@ To skip the pasting on your other devices, let the Worker you set up for [Talk](
 
 The app is limited to you and up to five people you add in the dashboard. Spotify asks you to log in again after 180 days.
 
-Your login is stored only in your browser and is sent only to Spotify. Glint asks what is playing only while the widget is in view, looks for new playlists at most every ten minutes, and asks once before **Talk** so it can pause the music. To disconnect, tap the song title and press **Disconnect Spotify**, which deletes the login. [Spotify's policy](https://developer.spotify.com/policy) doesn't allow voice control or AI assistants to control it, so **Talk** has no access to the music beyond pausing it.
+Your login is stored only in your browser and is sent only to Spotify. Glint asks what is playing only while the widget is in view, asks for your lists only while you look at them, and asks once before **Talk** so it can pause the music. Liked Songs and recent songs need permissions that Glint didn't ask for before, so an older login has to be approved once more. To disconnect, tap the song title and press **Disconnect Spotify**, which deletes the login. [Spotify's policy](https://developer.spotify.com/policy) doesn't allow voice control or AI assistants to control it, so **Talk** has no access to the music beyond pausing it.
 
 **Night mode**, the moon at the top, shows a dim clock with Glint asleep. It keeps the screen on where the browser allows it. Tap anywhere to wake Glint.
 

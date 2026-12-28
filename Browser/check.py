@@ -260,15 +260,20 @@ class FakeSpotify:
         self.page, self.asked = page, None
         self.shuffle, self.repeat, self.volume, self.started = False, "off", 40, None
         self.scope = "user-read-playback-state user-modify-playback-state"
+        self.device, self.at, self.liked, self.waiting, self.episode, self.moved = "Kitchen", 60000, set(), [], False, None
         page.route("https://accounts.spotify.com/authorize?**", self.authorize)
         page.route("https://accounts.spotify.com/api/token", self.token)
         page.route("https://api.spotify.com/v1/me/player**", self.player)
         page.route("https://api.spotify.com/v1/me/player/**", self.player)
         page.route("https://api.spotify.com/v1/me/playlists?limit=20", self.playlists)
         page.route("https://api.spotify.com/v1/search?**", self.search)
+        page.route("https://api.spotify.com/v1/shows/**", self.episodes)
+        page.route("https://api.spotify.com/v1/me/library**", self.library)
+        page.route("https://covers.test/**", lambda route: route.fulfill(content_type="image/svg+xml", body=
+            '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><path fill="#d8573c" d="M0 0h300v300H0z"/><circle cx="150" cy="150" r="90" fill="#f6d9a8"/></svg>'))
 
     cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type",
-            "Access-Control-Allow-Methods": "GET, PUT, POST"}
+            "Access-Control-Allow-Methods": "GET, PUT, POST, DELETE"}
 
     def authorize(self, route):
         ask = {key: value[0] for key, value in parse_qs(urlparse(route.request.url).query).items()}
@@ -308,12 +313,38 @@ class FakeSpotify:
         if route.request.method == "OPTIONS":
             return route.fulfill(status=204, headers=self.cors)
         query = parse_qs(urlparse(route.request.url).query)
-        assert query["type"] == ["track"] and query["limit"] == ["10"]
+        assert query["type"] == ["track,album,artist,playlist,show"] and query["limit"] == ["10"]
         self.searched = query["q"][0]
-        names = [] if self.searched == "nothing" else ["Take On Me", "A very long song title that never fits on a single line"] * 5
-        route.fulfill(headers=self.cors, json=dict(tracks=dict(items=[
-            dict(name=name, uri=f"spotify:track:{i}", artists=[dict(name="a-ha")], album=dict(uri=f"spotify:album:{i}"))
-            for i, name in enumerate(names)])))
+        none = self.searched == "nothing"
+        names = [] if none else ["Take On Me", "A very long song title that never fits on a single line"] * 5
+        a_ha = [dict(name="a-ha")]
+        route.fulfill(headers=self.cors, json=dict(
+            tracks=dict(items=[self.song(i, name) for i, name in enumerate(names)]),
+            albums=dict(items=[] if none else [dict(name="Hunting High and Low", uri="spotify:album:high", artists=a_ha)]),
+            artists=dict(items=[] if none else [dict(name="a-ha", uri="spotify:artist:a-ha")]),
+            # Spotify leaves holes in what it finds.
+            playlists=dict(items=[] if none else [None, dict(name="Best of a-ha", uri="spotify:playlist:best", owner=dict(display_name="Magne"))]),
+            shows=dict(items=[] if none else [dict(name="Pop i 80-åra", uri="spotify:show:pop", id="pop")])))
+
+    def song(self, i, name):
+        return dict(name=name, uri=f"spotify:track:{i}", artists=[dict(name="a-ha")], album=dict(uri=f"spotify:album:{i}"))
+
+    def episodes(self, route):
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=self.cors)
+        assert "/shows/pop/episodes?" in route.request.url
+        route.fulfill(headers=self.cors, json=dict(items=[dict(name=f"Episode {i}", uri=f"spotify:episode:{i}") for i in (3, 2, 1)]))
+
+    def library(self, route):
+        method, url = route.request.method, urlparse(route.request.url)
+        if method == "OPTIONS":
+            return route.fulfill(status=204, headers=self.cors)
+        assert "user-library-modify" in self.scope
+        uri = parse_qs(url.query)["uris"][0]
+        if method == "GET":
+            return route.fulfill(headers=self.cors, json=[uri in self.liked])
+        (self.liked.add if method == "PUT" else self.liked.discard)(uri)
+        route.fulfill(status=200, headers=self.cors)
 
     def player(self, route):
         request = route.request
@@ -323,13 +354,24 @@ class FakeSpotify:
             return route.fulfill(status=401, headers=self.cors)
         action, query = urlparse(request.url).path.split("/")[-1], parse_qs(urlparse(request.url).query)
         if action == "devices":
-            return route.fulfill(headers=self.cors, json=dict(devices=[]))
+            return route.fulfill(headers=self.cors, json=dict(devices=[
+                dict(id=name, name=name, is_active=name == self.device, is_restricted=False) for name in ("Kitchen", "Living room") if self.fail != "device"]))
+        if request.method == "GET" and action == "queue":
+            return route.fulfill(headers=self.cors, json=dict(queue=[self.song(uri.split(":")[-1], f"Queued {uri.split(':')[-1]}") for uri in self.waiting]
+                                                              + [self.song(i, f"Spotify song {i}") for i in range(self.track + 1, self.track + 15)]))
+        if request.method == "GET" and action == "recently-played":
+            assert "user-read-recently-played" in self.scope
+            return route.fulfill(headers=self.cors, json=dict(items=[dict(track=self.song(i, f"Heard {i}")) for i in (1, 2, 1, 3)]))
         if request.method == "GET":
             return route.fulfill(headers=self.cors, json=dict(
                 shuffle_state=self.shuffle, repeat_state=self.repeat,
-                device=dict(name="Kitchen", volume_percent=self.volume, supports_volume=True),
-                is_playing=self.playing, progress_ms=60000, actions=dict(disallows=dict(skipping_prev=True)),
-                item=dict(name=f"Spotify song {self.track}", duration_ms=180000, artists=[dict(name="Ane"), dict(name="Bo")],
+                device=dict(name=self.device, volume_percent=self.volume, supports_volume=True),
+                is_playing=self.playing, progress_ms=self.at, actions=dict(disallows=dict(skipping_prev=True)),
+                item=dict(name="An episode", uri="spotify:episode:9", type="episode", duration_ms=1800000, show=dict(name="Pop i 80-åra"),
+                          images=[], external_urls=dict(spotify="https://open.spotify.com/episode/9")) if self.episode else
+                     dict(name=f"Spotify song {self.track}", uri=f"spotify:track:{self.track}", type="track", duration_ms=180000,
+                          artists=[dict(name="Ane"), dict(name="Bo")],
+                          album=dict(images=[dict(url=f"https://covers.test/{size}", width=size) for size in (640, 300, 64)]),
                           external_urls=dict(spotify=f"https://open.spotify.com/track/{self.track}"))))
         self.calls.append(action)
         if self.fail == "device":
@@ -343,7 +385,14 @@ class FakeSpotify:
             self.repeat = query["state"][0]
         if action == "volume":
             self.volume = int(query["volume_percent"][0])
-        if request.post_data:
+        if action == "seek":
+            self.at = int(query["position_ms"][0])
+        if action == "queue":
+            self.waiting.append(query["uri"][0])
+        if action == "player":
+            self.moved = json.loads(request.post_data)
+            self.device = self.moved["device_ids"][0]
+        elif request.post_data:
             self.started = json.loads(request.post_data)
         route.fulfill(status=204, headers=self.cors)
 
@@ -376,7 +425,9 @@ def spotify(page, name, press, gemini):
     expect(title).to_have_text("Spotify song 1", timeout=60000)
     assert page.url == base, page.url
     expect(page.locator('#pages [aria-label="Music"]')).to_have_attribute("aria-current", "true")
-    expect(page.locator("[data-player=time]")).to_have_text("Ane, Bo")
+    expect(page.locator("[data-player=artist]")).to_have_text("Ane, Bo")
+    expect(page.locator("[data-player=time]")).to_have_text(re.compile("^1:0. / 3:00$"))
+    expect(page.locator("[data-player=cover]")).to_have_attribute("src", "https://covers.test/300")
     expect(page.locator("[data-player=link]")).to_have_attribute("href", "https://open.spotify.com/track/1")
     expect(page.locator("[data-player=back]")).to_be_disabled()
     page.wait_for_timeout(1500)
@@ -416,17 +467,57 @@ def spotify(page, name, press, gemini):
     expect(page.locator("[data-player=volume]")).to_have_value(re.compile(r"0\.7[456]"))
     press("[data-player=shuffle]")
     press("[data-player=repeat]")
+    # The sleep timer gives more time with each press, and pauses the music at the end.
+    sleep = page.locator("[data-player=sleep]")
+    press("[data-player=sleep]")
+    expect(sleep).to_have_attribute("aria-label", "Sleep timer, 15 min left")
+    expect(hint).to_have_text("The music pauses in 15 minutes")
+    press("[data-player=sleep]")
+    expect(sleep).to_have_text("30")
     expect(page.locator("[data-player=repeat]")).to_have_attribute("aria-label", "Repeat all")
     page.wait_for_timeout(1500)
     assert abs(fake.volume - 75) < 2 and fake.shuffle and fake.repeat == "context", (fake.volume, fake.shuffle, fake.repeat)
     page.screenshot(path=f"screens/{name}-volume.png")
+    fake.playing = True
+    page.evaluate("window.realNow = Date.now; Date.now = () => realNow() + 30 * 60000 + 1000")
+    expect(sleep).to_have_attribute("aria-label", "Sleep timer", timeout=5000)
+    assert not fake.playing and page.evaluate("localStorage['glint-sleep']") is None
+    page.evaluate("Date.now = realNow")
+    # The music moves to another device.
+    press("[data-player=device]")
+    there = page.locator("#devices li button")
+    expect(there).to_have_text(["Kitchen", "Living room"])
+    expect(there.first).to_have_attribute("aria-pressed", "true")
+    page.wait_for_timeout(900)
+    page.screenshot(path=f"screens/{name}-devices.png")
+    press("#devices li button >> text=Living room")
+    expect(page.locator("#devices")).to_be_hidden()
+    page.wait_for_timeout(700)
+    assert fake.moved == dict(device_ids=["Living room"]), fake.moved
     page.keyboard.press("ArrowDown")
     level(page, 1)
+    # A tap on the line jumps there, and Spotify gets it once.
+    line, sent = page.locator("[data-player=seek]").bounding_box(), fake.calls.count("seek")
+    (page.touchscreen.tap if touch else page.mouse.click)(line["x"] + 15 + (line["width"] - 30) * .5, line["y"] + line["height"] / 2)
+    expect(page.locator("[data-player=time]")).to_have_text(re.compile("^1:[23]. / 3:00$"))
+    page.wait_for_timeout(900)
+    assert abs(fake.at - 90000) < 2500 and fake.calls.count("seek") == sent + 1, fake.at
+    # Podcasts jump 15 seconds instead.
+    fake.episode, fake.at = True, 600000
+    expect(title).to_have_text("An episode", timeout=12000)
+    expect(page.locator(".cover")).to_be_hidden()
+    press("[data-player=next]")
+    expect(page.locator("[data-player=next]")).to_have_attribute("aria-label", "Forward 15 seconds")
+    page.wait_for_timeout(900)
+    assert abs(fake.at - 615000) < 11000 and fake.calls[-1] == "seek", (fake.at, fake.calls)
+    page.screenshot(path=f"screens/{name}-episode.png")
+    fake.episode, fake.at = False, 60000
+    expect(title).to_have_text(re.compile("Spotify song"), timeout=12000)
 
     # Below it: playlists, once an older login has been extended.
     swipe(page, -1, touch, vertical=True)
     level(page, 2)
-    fake.scope += " playlist-read-private"
+    fake.scope += " playlist-read-private user-library-read user-library-modify user-read-recently-played"
     press(".list button >> text=Allow playlists")
     expect(page.locator(".list")).to_have_count(2, timeout=60000)
     assert "playlist-read-private" in fake.asked["scope"]
@@ -434,6 +525,33 @@ def spotify(page, name, press, gemini):
     swipe(page, -1, touch, vertical=True)
     level(page, 2)
     page.screenshot(path=f"screens/{name}-playlists.png")
+    # The other lists: what you heard lately, each song once, and what comes next.
+    press(".list:not([inert]) nav >> text=Recent")
+    expect(page.locator(".tile")).to_have_text([re.compile(f"^Heard {i}") for i in (1, 2, 3)])
+    press(".list:not([inert]) nav >> text=Up next")
+    expect(page.locator(".tile")).to_have_count(8)
+    page.wait_for_timeout(900)
+    page.screenshot(path=f"screens/{name}-queue.png")
+    level(page, 2)
+    now = fake.track
+    press(".list:not([inert]) .tile:nth-child(2) button")
+    level(page, 1)
+    expect(title).to_have_text(f"Spotify song {now + 2}")
+    # Like the song, and take it back.
+    like, uri = page.locator("[data-player=like]"), f"spotify:track:{now + 2}"
+    expect(like).to_be_enabled(timeout=12000)
+    press("[data-player=like]")
+    expect(hint).to_have_text("Added to Liked Songs")
+    expect(like).to_have_attribute("aria-pressed", "true")
+    assert uri in fake.liked, fake.liked
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-liked.png")
+    press("[data-player=like]")
+    expect(hint).to_have_text("Removed from Liked Songs")
+    assert uri not in fake.liked
+    swipe(page, -1, touch, vertical=True)
+    level(page, 2)
+    press(".list:not([inert]) nav >> text=Playlists")
     fake.shuffle = False
     press(".list button >> text=Focus")
     level(page, 1)
@@ -442,15 +560,32 @@ def spotify(page, name, press, gemini):
     assert fake.shuffle and fake.started["context_uri"] == "spotify:playlist:1", fake.started
     assert 0 <= fake.started["offset"]["position"] < 30
     # Type to find a song. The search bar stays put, and the playlists come back afterwards.
-    find, songs = page.locator("#player .find input"), page.locator(".list button")
+    find, songs = page.locator("#player .find input"), page.locator(".tile > :first-child")
     for text, count in (("nothing", 0), ("a-ha & friends", 10)):
         find.fill(text)
         page.keyboard.press("Enter")
-        expect(page.locator(".list h3").first).to_have_text("Songs" if count else "Nothing found")
         expect(songs).to_have_count(count)
+        expect(page.locator(".list p")).to_have_text([] if count else ["Nothing found"])
         assert fake.searched == text
     level(page, 2)
     page.screenshot(path=f"screens/{name}-songs.png")
+    # A song can wait in the queue. The others play as a whole, and a podcast shows its episodes.
+    press(".list:not([inert]) .tile:first-child button:last-child")
+    expect(hint).to_have_text("Added to the queue: Take On Me")
+    assert fake.waiting == ["spotify:track:0"], fake.waiting
+    press(".list:not([inert]) nav >> text=Podcasts")
+    press(".tile button >> text=Pop i 80-åra")
+    expect(songs).to_have_text(["Episode 3Pop i 80-åra", "Episode 2Pop i 80-åra", "Episode 1Pop i 80-åra"])
+    page.wait_for_timeout(900)
+    page.screenshot(path=f"screens/{name}-episodes.png")
+    press(".list:not([inert]) nav >> text=Albums")
+    press(".tile button >> text=Hunting High")
+    level(page, 1)
+    page.wait_for_timeout(700)
+    assert fake.started == dict(context_uri="spotify:album:high"), fake.started
+    swipe(page, -1, touch, vertical=True)
+    level(page, 2)
+    press(".list:not([inert]) nav >> text=Songs")
     still = find.bounding_box()
     swipe(page, -1, touch, vertical=True)
     level(page, 3)
@@ -475,6 +610,26 @@ def spotify(page, name, press, gemini):
     press('[aria-label="Everyday keys"] .key:nth-child(9)')
     page.wait_for_timeout(700)
     assert fake.started["context_uri"] == "spotify:playlist:1", fake.started
+    # Focus can bring its own music, which pauses when the time is up.
+    page.locator('[aria-label="Everyday keys"] .key:nth-child(2)').click(button="right")
+    page.locator("#key [name=tune]").select_option("Morning")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-focus-music.png")
+    press("#key [value=save]")
+    press('[aria-label="Everyday keys"] .key:nth-child(2)')
+    expect(page.locator("#night")).to_be_visible()
+    page.wait_for_timeout(900)
+    assert fake.started["context_uri"] == "spotify:playlist:0" and fake.playing, fake.started
+    page.evaluate("window.realNow = Date.now; Date.now = () => realNow() + 25 * 60000")
+    expect(page.locator("#night")).to_be_hidden(timeout=10000)
+    page.evaluate("Date.now = realNow")
+    page.wait_for_timeout(900)
+    assert not fake.playing
+    press('#pages [aria-label="Keys"]')
+    page.wait_for_timeout(1200)
+    press('[aria-label="Everyday keys"] .key:nth-child(7)')
+    expect(keys.nth(6)).to_have_text("Pause")
+    page.wait_for_timeout(700)
     press('[aria-label="Everyday keys"] .key:nth-child(7)')
     expect(keys.nth(6)).to_have_text("Play")
     page.wait_for_timeout(700)

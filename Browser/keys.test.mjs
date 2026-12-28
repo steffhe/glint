@@ -83,3 +83,17 @@ test('A session key shows its state, tells how long, and puts away what is done'
   for (const place of [1, 2]) agent.press({ place });
   assert.deepEqual([told, cleared], [['connect', 'Claude has needed you in Glint for 3 min'], ['done']]);
 });
+
+test('Focus starts its own music only when Spotify is connected', () => {
+  const kept = store(), focus = new Focus(clock(), kept), started = [], list = { name: 'Quiet', uri: 'spotify:playlist:1' };
+  const player = { source: 'spotify', spotify: { connected: false }, start: each => started.push(each) };
+  const { focus: key } = kinds({ focus, player, timer: focus.timer, night: () => {} });
+  key.press({ minutes: 25, list });
+  assert.deepEqual([focus.on, focus.music, started], [true, false, []]);
+  key.press({ minutes: 25, list });
+  player.spotify.connected = true;
+  key.press({ minutes: 25, list });
+  assert.deepEqual([focus.music, started], [true, [list]]);
+  focus.stop();
+  assert.equal(focus.music, false);
+});

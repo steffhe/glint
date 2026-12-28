@@ -171,8 +171,11 @@ export class Keypad {
 
   // What you filled in, or null if the address is wrong.
   entered() {
-    const { kind, name, url, minutes, which, seat, list } = this.form.elements, does = kind.value;
-    if (does === 'focus') return { does, minutes: minutes.valueAsNumber };
+    const { kind, name, url, minutes, which, seat, list, tune } = this.form.elements, does = kind.value;
+    if (does === 'focus') {
+      const music = this.lists?.[tune.selectedIndex - 1];
+      return { does, minutes: minutes.valueAsNumber, ...music && { list: music } };
+    }
     if (does === 'build') return { does, which: which.value };
     if (does === 'agent') return { does, place: seat.selectedIndex + 1 };
     if (does === 'playlist') {
@@ -194,16 +197,17 @@ export class Keypad {
       label.hidden = label.dataset.for !== does;
       label.querySelector('input,select').disabled = label.hidden;
     }
-    if (does === 'playlist') this.fillLists();
+    if (does === 'playlist' || does === 'focus') this.fillLists(does === 'focus');
   }
 
-  async fillLists() {
-    const { list } = this.form.elements, turn = this.turn = {}, old = this.current?.list;
+  // Focus can also do without music.
+  async fillLists(optional) {
+    const { [optional ? 'tune' : 'list']: list } = this.form.elements, turn = this.turn = {}, old = this.current?.list;
     const offer = (lists, none) => {
       this.lists = lists;
-      list.replaceChildren(...lists.length ? lists.map(({ name }) => new Option(name)) : [new Option(none)]);
+      list.replaceChildren(...optional && lists.length ? [new Option('No music')] : [], ...lists.length ? lists.map(({ name }) => new Option(name)) : [new Option(none)]);
       list.disabled = !lists.length;
-      list.selectedIndex = Math.max(0, lists.findIndex(({ uri }) => uri === old?.uri));
+      list.selectedIndex = Math.max(0, lists.findIndex(({ uri }) => uri === old?.uri) + (optional ? 1 : 0));
     };
     offer(old ? [old] : [], 'Finding your playlists…');
     const found = await this.playlists();
