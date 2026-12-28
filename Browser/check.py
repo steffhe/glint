@@ -699,13 +699,15 @@ def swipe(page, direction, touch, vertical=False):
         steps = [(x + direction * box["width"] * .4 * i / 8, y + i) for i in range(9)]
     if touch:
         client = page.context.new_cdp_session(page)
-        send = lambda kind, *at: client.send("Input.dispatchTouchEvent", dict(
-            type=kind, touchPoints=[dict(x=px, y=py) for px, py in at]))
-        send("touchStart", steps[0])
-        for step in steps[1:]:
-            send("touchMove", step)
+        # A slow machine takes longer to send them, but the finger is just as quick.
+        start = time.time()
+        send = lambda kind, after, *at: client.send("Input.dispatchTouchEvent", dict(
+            type=kind, timestamp=start + after * .03, touchPoints=[dict(x=px, y=py) for px, py in at]))
+        send("touchStart", 0, steps[0])
+        for index, step in enumerate(steps[1:], 1):
+            send("touchMove", index, step)
             page.wait_for_timeout(16)
-        send("touchEnd")
+        send("touchEnd", len(steps))
         client.detach()
     else:
         page.mouse.move(*steps[0])
@@ -2157,7 +2159,7 @@ def unheard(page, name, press):
         window.wanted = []; window.tone = null; window.restore = () => { media.getUserMedia = ask; media.enumerateDevices = list; };
         media.enumerateDevices = async () => [['default', 'Default - Headset (Quiet)'], ['a', 'Headset (Quiet)'], ['b', 'Webcam (Loud) (046d:0825)']]
             .map(([deviceId, label]) => ({ kind: 'audioinput', deviceId, label }));
-        media.getUserMedia = async ({ audio }) => { const id = audio.deviceId?.ideal ?? 'a', to = context.createMediaStreamDestination(); wanted.push(id);
+        media.getUserMedia = async ({ audio }) => { const id = audio.deviceId?.exact ?? 'a', to = context.createMediaStreamDestination(); wanted.push(id);
             if (id === 'b') { const from = context.createOscillator(); from.connect(to); from.start(); }
             Object.defineProperty(to.stream.getAudioTracks()[0], 'label', { value: id === 'a' ? 'Default - Headset (Quiet)' : 'Webcam (Loud)' });
             return to.stream; }; }""")
@@ -2176,6 +2178,7 @@ def unheard(page, name, press):
     page.screenshot(path=f"screens/{name}-microphones.png")
     pick.select_option("b")
     page.wait_for_function("wanted.join() === 'a,b'")
+    expect(hint).to_have_text("Listening to Webcam (Loud) now")
     press("#settings .actions button")
     expect(page.locator("#status")).to_have_text("Listening", timeout=8000)
     press("#talk")
@@ -2184,10 +2187,16 @@ def unheard(page, name, press):
     page.keyboard.press("h")
     expect(hint).to_contain_text("Say “Hey Glint”", timeout=30000)
     assert page.evaluate("wanted.join()") == "a,b,b"
-    page.evaluate("localStorage.removeItem('glint-mic')")
-    page.keyboard.press("h")
-    page.keyboard.press("h")
+    page.keyboard.press(",")
+    expect(pick).to_have_value("b")
+    pick.select_option("")
+    press("#settings .actions button")
     expect(hint).to_have_text(silent, timeout=30000)
+    page.keyboard.press(",")
+    pick.select_option("b")
+    press("#settings .actions button")
+    expect(hint).to_contain_text("Say “Hey Glint”", timeout=30000)
+    page.evaluate("localStorage.removeItem('glint-mic')")
     page.keyboard.press("h")
     page.evaluate("restore()")
 

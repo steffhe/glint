@@ -27,12 +27,18 @@ export async function microphones() {
 // "Default - Headset (Jabra) (0b0e:0412)" is the Headset (Jabra).
 export const tidy = label => label.replace(/^(Default|Communications) - /, '').replace(/ \([\da-f]{4}:[\da-f]{4}\)$/i, '');
 
-// onSlow: the browser is probably asking for permission, which can be easy to miss. A microphone that is gone gives the usual one.
+// onSlow: the browser is probably asking for permission, which can be easy to miss. If the one you chose is gone, you get the usual one.
 export async function openMic(options, onSlow = () => {}) {
   if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('', 'NotFoundError');
   const id = chosen(), timer = setTimeout(onSlow, slow);
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: { ...options, ...id && { deviceId: { ideal: id } } } });
+    // Chrome gives the usual one if you only say which one you would like, so insist.
+    if (id) try {
+      return await navigator.mediaDevices.getUserMedia({ audio: { ...options, deviceId: { exact: id } } });
+    } catch (error) {
+      if (!['OverconstrainedError', 'NotFoundError'].includes(error.name)) throw error;
+    }
+    return await navigator.mediaDevices.getUserMedia({ audio: options });
   } finally { clearTimeout(timer); }
 }
 
