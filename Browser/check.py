@@ -620,7 +620,7 @@ def spotify(page, name, press, gemini):
     expect(page.locator("#night")).to_be_visible()
     page.wait_for_timeout(900)
     assert fake.started["context_uri"] == "spotify:playlist:0" and fake.playing, fake.started
-    page.evaluate("window.realNow = Date.now; Date.now = () => realNow() + 25 * 60000")
+    page.evaluate("window.realNow = Date.now; Date.now = () => realNow() + 30 * 60000")
     expect(page.locator("#night")).to_be_hidden(timeout=10000)
     page.evaluate("Date.now = realNow")
     page.wait_for_timeout(900)
