@@ -6,7 +6,7 @@ const key = 'glint-capshots', soundKey = 'glint-capshots-sound';
 // The colours of Capshots itself: the Orbit map, the menus' blue for you and orange for the opponent, and gold for a capshot.
 const colors = {
   floor: '#46556b', hull: '#dfe6ef', gap: '#8f9db0', line: '#5fe3e0', slot: '#34425a', lid: '#36455a', solar: '#1f4680', star: '#dbe6f5',
-  shell: '#f1f5fa', screen: '#0a0d14', earth: '#2f6fb5', land: '#4f9a78', gun: '#2f8f94', trim: '#8a3f9e', core: '#bfeaff', gold: '#ffcc4d', ink: '#0a0d14', text: '#ebf3ff', white: '#ffffff'
+  shell: '#f1f5fa', screen: '#0a0d14', earth: '#2f6fb5', land: '#4f9a78', gun: '#2f8f94', trim: '#8a3f9e', core: '#bfeaff', gold: '#ffcc4d', danger: '#ff606f', text: '#ebf3ff', white: '#ffffff'
 };
 // Yours is the cap of the logo.
 const sides = [
@@ -283,15 +283,13 @@ export class Capshots {
     this.platform();
     this.board();
     for (const shot of this.shots) this.shot(shot);
-    // The winning capshot sends up a column of gold.
-    if (zoom > .01 && last) this.box(last.x - .11 * zoom, last.y - 1.6 * zoom, .22 * zoom, 1.6 * zoom + .1, .11 * zoom, colors.gold);
     // The one in front covers the other.
     const order = drones.map((drone, who) => ({ drone, who, y: Math.sin(drone.angle) })).sort((a, b) => a.y - b.y);
     for (const { drone, who } of order) this.drone(who, drone);
     if (!drones[0].gone && this.state === 'playing') this.aim(drones[0]);
     for (const { at, color, age } of this.rings) {
       const part = age / .5;
-      pen.lineWidth = .07 * (1 - part);
+      pen.lineWidth = .035 * (1 - part);
       pen.strokeStyle = color;
       this.circle(at.x, at.y - .07, .18 + .45 * (1 - (1 - part) ** 3), true);
     }
@@ -304,7 +302,6 @@ export class Capshots {
     for (const each of this.caps) this.flyingCap(each);
     pen.restore();
     pen.setTransform(unit, 0, 0, unit, half, half);
-    pen.lineJoin = 'round';
     if (this.stamp < stamped) this.shout();
   }
 
@@ -378,13 +375,13 @@ export class Capshots {
   // The platform is jelly: a capshot makes it wobble along the way it came from.
   platform() {
     const { pen, wobble } = this;
-    const disc = radius => {
+    const disc = (radius, start = 0, sweep = turn) => {
       pen.beginPath();
-      for (let i = 0; i < 72; i++) {
-        const angle = turn * i / 72, r = radius * (1 + (this.still ? 0 : wobble.size) * Math.cos(2 * (angle - wobble.angle)));
+      for (let i = 0; i <= 72; i++) {
+        const angle = start + sweep * i / 72, r = radius * (1 + (this.still ? 0 : wobble.size) * Math.cos(2 * (angle - wobble.angle)));
         pen.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
       }
-      pen.closePath();
+      if (sweep === turn) pen.closePath();
     };
     const fill = (radius, color) => {
       disc(radius);
@@ -403,10 +400,12 @@ export class Capshots {
       pen.stroke();
     }
     fill(1.13, colors.floor);
-    // The drones follow the line of light.
+    // Leave a little space around the sight so its marks stay distinct from the orbit.
     pen.strokeStyle = colors.line;
     pen.lineWidth = .014;
-    disc(1);
+    const you = this.arena.drones[0];
+    const gap = this.state === 'playing' && !you.gone ? .16 : 0;
+    disc(1, gap ? you.angle + Math.PI + gap : 0, turn - 2 * gap);
     pen.stroke();
   }
 
@@ -456,42 +455,39 @@ export class Capshots {
     if (danger) {
       // Bracket your own drone, so the warning never hides the target.
       const at = spot(angle), urgent = danger === 'dodge';
-      for (const [color, width] of [[colors.ink, .065], [urgent ? '#ff606f' : sides[1].main, urgent ? .04 : .022]]) {
-        pen.strokeStyle = color;
-        pen.lineWidth = width;
-        pen.beginPath();
-        for (const side of [-1, 1]) {
-          pen.moveTo(at.x + side * .29, at.y - .17);
-          pen.lineTo(at.x + side * .2, at.y - .07);
-          pen.lineTo(at.x + side * .29, at.y + .03);
-        }
-        pen.stroke();
-      }
-    }
-    if (sight === 'loading') {
-      const start = -turn / 4;
-      for (const [color, width, part] of [[colors.ink, .048, 1], [colors.gap, .023, 1], [sides[0].main, .031, 1 - wait / load]]) {
-        pen.strokeStyle = color;
-        pen.lineWidth = width;
-        pen.beginPath();
-        pen.arc(x, y, .115, start, start + turn * part);
-        pen.stroke();
-      }
-      return;
-    }
-    const on = sight === 'gold', soon = sight === 'closing';
-    const from = on ? .055 : soon ? .12 : .08, to = from + (soon ? .09 : .07);
-    for (const [color, width] of [[colors.ink, .052], [on ? colors.gold : soon ? colors.line : colors.white, on || soon ? .032 : .022]]) {
-      pen.strokeStyle = pen.fillStyle = color;
-      pen.lineWidth = width;
-      this.circle(x, y, width * .75);
+      pen.strokeStyle = urgent ? colors.danger : sides[1].main;
+      pen.lineWidth = urgent ? .035 : .024;
       pen.beginPath();
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        pen.moveTo(x + dx * from, y + dy * from);
-        pen.lineTo(x + dx * to, y + dy * to);
+      for (const side of [-1, 1]) {
+        pen.moveTo(at.x + side * .28, at.y - .14);
+        pen.lineTo(at.x + side * .215, at.y - .07);
+        pen.lineTo(at.x + side * .28, at.y);
       }
       pen.stroke();
     }
+    if (sight === 'loading') {
+      const start = -turn / 4;
+      pen.lineWidth = .024;
+      pen.strokeStyle = colors.gap;
+      this.circle(x, y, .098, true);
+      pen.strokeStyle = sides[0].main;
+      pen.beginPath();
+      pen.arc(x, y, .098, start, start + turn * (1 - wait / load));
+      pen.stroke();
+      return;
+    }
+    // Four rounded marks spread on approach and tighten around a hit.
+    const on = sight === 'gold', soon = sight === 'closing';
+    const gap = on ? .045 : soon ? .078 : .06, length = on ? .06 : .045;
+    pen.strokeStyle = pen.fillStyle = on ? colors.gold : soon ? colors.line : colors.white;
+    pen.lineWidth = on ? .034 : soon ? .03 : .022;
+    this.circle(x, y, pen.lineWidth * .6);
+    pen.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      pen.moveTo(x + dx * gap, y + dy * gap);
+      pen.lineTo(x + dx * (gap + length), y + dy * (gap + length));
+    }
+    pen.stroke();
   }
 
   // A shot is there at once. Its streak runs after it and gets thinner.
@@ -590,14 +586,9 @@ export class Capshots {
     pen.save();
     pen.translate(0, -.47);
     pen.scale(size, size);
-    pen.rotate(-.05);
-    pen.transform(1, 0, -.16, 1, 0, 0);
-    pen.font = '700 .33px "Barlow Condensed", Barlow, sans-serif';
+    pen.font = '700 .27px "Barlow Condensed", Barlow, sans-serif';
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
-    pen.lineWidth = .09;
-    pen.strokeStyle = colors.ink;
-    pen.strokeText('CAPSHOT!', 0, 0);
     pen.fillStyle = colors.gold;
     pen.fillText('CAPSHOT!', 0, 0);
     pen.restore();
