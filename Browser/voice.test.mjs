@@ -41,7 +41,7 @@ function glint(more = {}) {
       dialog: { open: false }, look: async () => {}, save: async () => { changed.push(['save']); return ''; },
       show(event) { this.dialog.open = true; this.shown = Date.now(); changed.push(['show', event]); }, close: () => changed.push(['close']), ...more.saves && { direct: true }
     },
-    leave: () => true, game: { tell: () => ({ level: 'Easy', turn: 'the person' }) },
+    leave: () => true, game: { tell: () => ({ level: 'Easy', turn: 'the person' }) }, capshots: { tell: () => ({ person_wins_in_a_row: 2 }) },
     camera: async open => { changed.push(['camera', open]); return ''; },
     ...more,
   });

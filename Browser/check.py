@@ -705,21 +705,21 @@ def spotify(page, name, press, gemini):
     expect(page.locator("[data-player=connect]")).to_be_visible()
 
 
-def swipe(page, direction, touch, vertical=False):
+def swipe(page, direction, touch, vertical=False, start=None):
     """Drags across the visor. Phones get real touch events, so touch-action is tested too."""
     box = page.locator("#screen").bounding_box()
     if vertical:
         x, y = box["x"] + box["width"] * .5, box["y"] + box["height"] * (.5 - .3 * direction)
         steps = [(x + i, y + direction * box["height"] * .6 * i / 8) for i in range(9)]
     else:
-        x, y = box["x"] + box["width"] * (.5 - .2 * direction), box["y"] + box["height"] * .5
+        x, y = box["x"] + box["width"] * (start or .5 - .2 * direction), box["y"] + box["height"] * .5
         steps = [(x + direction * box["width"] * .4 * i / 8, y + i) for i in range(9)]
     if touch:
         client = page.context.new_cdp_session(page)
         # A slow machine takes longer to send them, but the finger is just as quick.
-        start = time.time()
+        began = time.time()
         send = lambda kind, after, *at: client.send("Input.dispatchTouchEvent", dict(
-            type=kind, timestamp=start + after * .03, touchPoints=[dict(x=px, y=py) for px, py in at]))
+            type=kind, timestamp=began + after * .03, touchPoints=[dict(x=px, y=py) for px, py in at]))
         send("touchStart", 0, steps[0])
         for index, step in enumerate(steps[1:], 1):
             send("touchMove", index, step)
@@ -1377,6 +1377,40 @@ def chess(page, name, press, touch):
     assert page.evaluate(skill) == .5
 
 
+def capshots(page, name, press, touch):
+    """A round against a Glint that is hard to beat: shoot, leave, come back and lose."""
+    line, platform = page.locator("#capshots p"), page.locator("#capshots .arena")
+    page.evaluate("localStorage.removeItem('glint-capshots')")
+    expect(line).to_have_text("Capshots")
+    page.wait_for_timeout(600)
+    assert page.evaluate("""() => { const stage = document.getElementById('stage').getBoundingClientRect();
+        return [...document.querySelectorAll('#capshots > *')].every(each => { const box = each.getBoundingClientRect();
+            return box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1 && box.left >= 0 && box.right <= innerWidth; }); }""")
+    page.screenshot(path=f"screens/{name}-capshots.png")
+    press("#capshots .arena")
+    expect(platform).to_have_attribute("aria-label", "Shoot and turn around. You 0, Glint 0")
+    page.wait_for_timeout(400)
+    press("#capshots .arena")
+    page.wait_for_timeout(120)
+    page.screenshot(path=f"screens/{name}-capshots-shot.png")
+    # Dragging on the platform during a round doesn't turn the page, but leaving pauses it.
+    swipe(page, -1, touch, start=.5)
+    expect(page.locator("#pages [aria-current=true]")).to_have_attribute("aria-label", "Capshots")
+    page.keyboard.press("ArrowLeft")
+    expect(line).to_have_text("Paused")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(1200)
+    expect(line).to_have_text("Paused")
+    page.keyboard.press("Space")
+    expect(platform).to_have_attribute("aria-label", re.compile("^Shoot and turn around"))
+    # Without a finger to help you, Glint takes your caps.
+    expect(line).to_have_text("Winner shot!", timeout=90000)
+    page.wait_for_timeout(250)
+    page.screenshot(path=f"screens/{name}-capshots-winner.png")
+    expect(line).to_have_text("Glint won")
+    assert page.evaluate("JSON.parse(localStorage['glint-capshots'])") == dict(streak=0, best=0)
+
+
 def widgets(page, name, press, gemini):
     touch = name != "desktop"
     dots = page.locator("#pages button")
@@ -1747,13 +1781,17 @@ def widgets(page, name, press, gemini):
     at(9)
     chess(page, name, press, touch)
 
+    swipe(page, -1, touch)
+    at(10)
+    capshots(page, name, press, touch)
+
     # The last widget leads back to the face, from both sides.
     swipe(page, -1, touch)
     at(0)
     swipe(page, 1, touch)
-    at(9)
+    at(10)
     page.keyboard.press("ArrowLeft")
-    at(8)
+    at(9)
     assert page.evaluate("spill") <= 0, page.evaluate("spill")
     press('#pages [aria-current=true]')
     press('[data-mood="Happy"]')
@@ -2188,7 +2226,7 @@ def ordering(page, name, press, gemini):
             page.screenshot(path=f"screens/{name}-pages-drag.png")
             page.mouse.up()
     usual = dots()
-    assert len(usual) == 10, usual
+    assert len(usual) == 11, usual
     here("Glint")
     press("#pages [aria-current=true]")
     press("#setup")
@@ -2203,9 +2241,9 @@ def ordering(page, name, press, gemini):
     # The arrow keys do the same.
     page.locator("#arrange li[data-page=chess] button").focus()
     page.keyboard.press("ArrowUp")
-    assert chosen()[-2:] == ["chess", "memory"], chosen()
+    assert chosen()[-3:] == ["chess", "memory", "capshots"], chosen()
     assert page.evaluate("document.activeElement.closest('li').dataset.page") == "chess"
-    for hidden in ("github", "youtube", "memory", "music", "shortcuts"):
+    for hidden in ("github", "youtube", "memory", "music", "shortcuts", "capshots"):
         press(f"#arrange li[data-page={hidden}] input")
     page.wait_for_timeout(500)
     page.screenshot(path=f"screens/{name}-pages-chosen.png")

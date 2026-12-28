@@ -52,7 +52,7 @@ async function soon(answer) {
 }
 
 // The place in each list is the page inside the view, counted from the top.
-export function voice({ go, timer, calendar, today, youtube, github, memory, notes, game, planner, camera, leave }) {
+export function voice({ go, timer, calendar, today, youtube, github, memory, notes, game, capshots, planner, camera, leave }) {
   const leaving = async (what, place, most) => {
     if (!today[place]) return { problem: missing[place] };
     const calls = await soon(today.latest(what));
@@ -148,6 +148,10 @@ export function voice({ go, timer, calendar, today, youtube, github, memory, not
     chess: () => {
       go('chess');
       return game.tell();
+    },
+    capshots: () => {
+      go('capshots');
+      return capshots.tell();
     },
     conversations: () => recall('talk', () => memory.talks)
   };
