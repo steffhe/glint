@@ -10,13 +10,15 @@ const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 const base64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 const random = () => base64(crypto.getRandomValues(new Uint8Array(48)));
 
-// A song or an episode, the way Glint lists it. What it belongs to plays on after it.
-const people = artists => artists?.map(artist => artist.name).join(', ') ?? '';
-const entry = ({ name, uri, artists, album, show }) => ({
-  name, uri, detail: people(artists) || show?.name || '', album: album?.uri ?? show?.uri, plays: true
-});
 // The smallest cover that is still sharp.
 const cover = images => (images?.findLast(({ width }) => width >= 200) ?? images?.[0])?.url ?? '';
+
+// A song or an episode, the way Glint lists it. What it belongs to plays on after it.
+const people = artists => artists?.map(artist => artist.name).join(', ') ?? '';
+const entry = ({ name, uri, images, artists, album, show }) => ({
+  name, uri, image: cover(album?.images ?? (images?.length ? images : show?.images)),
+  detail: people(artists) || show?.name || '', album: album?.uri ?? show?.uri, plays: true
+});
 
 export class SpotifyError extends Error {
   constructor(code) { super(code); this.code = code; }
@@ -177,7 +179,7 @@ export class Spotify {
   // Your playlists, as many as Spotify's guidelines let a list show.
   async playlists() {
     const { items } = await (await this.call('GET', '/me/playlists?limit=20')).json();
-    return items.filter(Boolean).map(({ name, uri, items, tracks }) => ({ name, uri, count: (items ?? tracks)?.total ?? 0 }));
+    return items.filter(Boolean).map(({ name, uri, images, items, tracks }) => ({ name, uri, image: cover(images), count: (items ?? tracks)?.total ?? 0 }));
   }
 
   // Ten of each kind are the most Spotify gives at once.
@@ -188,17 +190,17 @@ export class Spotify {
     const all = (kind, detail) => (found[kind]?.items ?? []).filter(each => each && each.is_playable !== false).map(detail);
     return {
       songs: all('tracks', entry),
-      albums: all('albums', ({ name, uri, artists }) => ({ name, uri, detail: people(artists) })),
-      artists: all('artists', ({ name, uri }) => ({ name, uri })),
-      playlists: all('playlists', ({ name, uri, owner }) => ({ name, uri, detail: owner?.display_name ?? '' })),
-      podcasts: all('shows', ({ name, uri, id }) => ({ name, uri, id }))
+      albums: all('albums', ({ name, uri, images, artists }) => ({ name, uri, image: cover(images), detail: people(artists) })),
+      artists: all('artists', ({ name, uri, images }) => ({ name, uri, image: cover(images) })),
+      playlists: all('playlists', ({ name, uri, images, owner }) => ({ name, uri, image: cover(images), detail: owner?.display_name ?? '' })),
+      podcasts: all('shows', ({ name, uri, images, id }) => ({ name, uri, image: cover(images), id }))
     };
   }
 
   // The newest episodes of a podcast.
-  async episodes({ id, uri, name }) {
+  async episodes({ id, uri, name, image }) {
     const { items } = await (await this.call('GET', `/shows/${id}/episodes?limit=10`)).json();
-    return items.filter(each => each && each.is_playable !== false).map(each => entry({ ...each, show: { uri, name } }));
+    return items.filter(each => each && each.is_playable !== false).map(each => entry({ ...each, show: { uri, name, images: [{ url: image }] } }));
   }
 
   // What comes after this song. Jumping ahead goes one song at a time, so the list is short.

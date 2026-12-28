@@ -307,7 +307,7 @@ class FakeSpotify:
         assert "playlist-read-private" in self.scope
         names = ["Morning", "Focus", "A very long playlist name that needs two lines", "Fredag", "Julemusikk", "Gym"]
         route.fulfill(headers=self.cors, json=dict(items=[
-            dict(name=name, uri=f"spotify:playlist:{i}", items=dict(total=30)) for i, name in enumerate(names)]))
+            dict(name=name, uri=f"spotify:playlist:{i}", images=self.covers, items=dict(total=30)) for i, name in enumerate(names)]))
 
     def search(self, route):
         if route.request.method == "OPTIONS":
@@ -320,14 +320,16 @@ class FakeSpotify:
         a_ha = [dict(name="a-ha")]
         route.fulfill(headers=self.cors, json=dict(
             tracks=dict(items=[self.song(i, name) for i, name in enumerate(names)]),
-            albums=dict(items=[] if none else [dict(name="Hunting High and Low", uri="spotify:album:high", artists=a_ha)]),
+            albums=dict(items=[] if none else [dict(name="Hunting High and Low", uri="spotify:album:high", artists=a_ha, images=self.covers)]),
             artists=dict(items=[] if none else [dict(name="a-ha", uri="spotify:artist:a-ha")]),
             # Spotify leaves holes in what it finds.
-            playlists=dict(items=[] if none else [None, dict(name="Best of a-ha", uri="spotify:playlist:best", owner=dict(display_name="Magne"))]),
-            shows=dict(items=[] if none else [dict(name="Pop i 80-åra", uri="spotify:show:pop", id="pop")])))
+            playlists=dict(items=[] if none else [None, dict(name="Best of a-ha", uri="spotify:playlist:best", images=self.covers, owner=dict(display_name="Magne"))]),
+            shows=dict(items=[] if none else [dict(name="Pop i 80-åra", uri="spotify:show:pop", id="pop", images=self.covers)])))
+
+    covers = [dict(url=f"https://covers.test/{size}", width=size) for size in (640, 300, 64)]
 
     def song(self, i, name):
-        return dict(name=name, uri=f"spotify:track:{i}", artists=[dict(name="a-ha")], album=dict(uri=f"spotify:album:{i}"))
+        return dict(name=name, uri=f"spotify:track:{i}", artists=[dict(name="a-ha")], album=dict(uri=f"spotify:album:{i}", images=self.covers))
 
     def episodes(self, route):
         if route.request.method == "OPTIONS":
@@ -371,7 +373,7 @@ class FakeSpotify:
                           images=[], external_urls=dict(spotify="https://open.spotify.com/episode/9")) if self.episode else
                      dict(name=f"Spotify song {self.track}", uri=f"spotify:track:{self.track}", type="track", duration_ms=180000,
                           artists=[dict(name="Ane"), dict(name="Bo")],
-                          album=dict(images=[dict(url=f"https://covers.test/{size}", width=size) for size in (640, 300, 64)]),
+                          album=dict(images=self.covers),
                           external_urls=dict(spotify=f"https://open.spotify.com/track/{self.track}"))))
         self.calls.append(action)
         if self.fail == "device":
@@ -568,6 +570,12 @@ def spotify(page, name, press, gemini):
         expect(page.locator(".list p")).to_have_text([] if count else ["Nothing found"])
         assert fake.searched == text
     level(page, 2)
+    page.wait_for_function("[...document.querySelectorAll('#player .tile img')].filter(each => each.naturalWidth).length === 10")
+    page.wait_for_timeout(1100)  # The rows have grown and settled.
+    # Everything in the list stays inside the part you can see, and clear of the line above it.
+    assert page.evaluate("""() => { const list = document.querySelector('#player .list:not([inert])'), box = each => each.getBoundingClientRect();
+        const search = box(document.querySelector('#player .find')).bottom, end = box(document.querySelector('#widgets')).bottom;
+        return box(list.querySelector('nav')).top >= search - 1 && [...list.querySelectorAll('.tile')].every(each => box(each).bottom <= end); }""")
     page.screenshot(path=f"screens/{name}-songs.png")
     # A song can wait in the queue. The others play as a whole, and a podcast shows its episodes.
     press(".list:not([inert]) .tile:first-child button:last-child")
@@ -578,6 +586,9 @@ def spotify(page, name, press, gemini):
     expect(songs).to_have_text(["Episode 3Pop i 80-åra", "Episode 2Pop i 80-åra", "Episode 1Pop i 80-åra"])
     page.wait_for_timeout(900)
     page.screenshot(path=f"screens/{name}-episodes.png")
+    press(".list:not([inert]) nav >> text=Artists")
+    page.wait_for_timeout(900)
+    page.screenshot(path=f"screens/{name}-artists.png")  # This one has no picture.
     press(".list:not([inert]) nav >> text=Albums")
     press(".tile button >> text=Hunting High")
     level(page, 1)
