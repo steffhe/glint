@@ -64,7 +64,9 @@ export class Notes {
   constructor(root, stage, { reminderDialog, noteDialog, enabled, onNote, onSet, onDone }) {
     Object.assign(this, { root, reminderDialog, noteDialog, onNote, onSet, onDone, levels: root.querySelector('.levels') });
     this.load();
-    reminderDialog.querySelector('[name=time]').oninput = e => e.target.setCustomValidity('');
+    // A time that has passed may be fine on another day.
+    const time = reminderDialog.querySelector('[name=time]');
+    for (const name of ['time', 'date', 'repeat']) reminderDialog.querySelector(`[name=${name}]`).oninput = () => time.setCustomValidity('');
     reminderDialog.querySelector('form').onsubmit = e => {
       const value = e.submitter?.value, { edited } = this;
       if (value === 'remove') this.remove(edited);

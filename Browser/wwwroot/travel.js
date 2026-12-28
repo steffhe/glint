@@ -17,21 +17,52 @@ export async function findStops(text) {
   }));
 }
 
-export async function departures(stop, trains) {
-  const query = `{ stopPlace(id: "${stop.id}") { estimatedCalls(numberOfDepartures: 12, timeRange: 86400, includeCancelledTrips: true${trains ? ', whiteListedModes: [rail]' : ''}) {
-    aimedDepartureTime expectedDepartureTime realtime cancellation destinationDisplay { frontText }
-    serviceJourney { id line { publicCode transportMode } } } } }`;
+// Both ways of asking about a stop. The options end up in the question, so only pass on what is known to be safe.
+async function calls(stop, trains, options, fields) {
+  const query = `{ stopPlace(id: "${stop.id}") { estimatedCalls(timeRange: 86400${trains ? ', whiteListedModes: [rail]' : ''}, ${options}) {
+    destinationDisplay { frontText } ${fields} } } }`;
   const { data } = await json(`${entur}journey-planner/v3/graphql`, {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ query })
   });
   if (!data.data?.stopPlace) throw new Error(data.errors?.[0]?.message ?? 'Unknown stop');
-  return data.data.stopPlace.estimatedCalls.map(call => ({
+  return data.data.stopPlace.estimatedCalls;
+}
+
+export const isLine = id => typeof id === 'string' && /^[\w:.-]{1,100}$/.test(id);
+
+// Entur knows the direction of buses, trams and metro. For trains it only knows where they end.
+const direction = ({ journeyPattern }) => ['inbound', 'outbound'].includes(journeyPattern?.directionType) ? journeyPattern.directionType : null;
+
+export const goesThere = (way, call) => way.id === call.lineId && (way.direction ? way.direction === call.direction : way.to === call.to);
+
+// Every line and direction in the next day, as { id, line, mode, direction, to }.
+export async function ways(stop, trains) {
+  const found = new Map();
+  for (const { destinationDisplay, serviceJourney } of await calls(stop, trains, 'numberOfDepartures: 300, numberOfDeparturesPerLineAndDestinationDisplay: 1',
+    'serviceJourney { journeyPattern { directionType } line { id publicCode transportMode } }')) {
+    const { line } = serviceJourney, way = direction(serviceJourney), to = destinationDisplay?.frontText ?? '', key = `${line.id} ${way ?? to}`, known = found.get(key);
+    if (!isLine(line.id)) continue;
+    if (!known) found.set(key, { id: line.id, line: line.publicCode ?? '', mode: line.transportMode, direction: way, to });
+    // One direction can end in several places.
+    else if (!known.to.split(' / ').includes(to)) known.to += ` / ${to}`;
+  }
+  return [...found.values()].sort((a, b) => a.mode.localeCompare(b.mode) || a.line.localeCompare(b.line, undefined, { numeric: true }) || a.to.localeCompare(b.to));
+}
+
+// With chosen ways, only those. after is how many minutes from now to begin, and lines are the ids to ask for.
+export async function departures(stop, trains, { after = 0, chosen = [], lines = [...new Set(chosen.map(({ id }) => id))] } = {}) {
+  const options = [`numberOfDepartures: ${lines.length ? 60 : 12}`, 'includeCancelledTrips: true',
+    ...after ? [`startTime: "${new Date(Date.now() + after * 60000).toISOString()}"`] : [],
+    ...lines.length ? [`whiteListed: { lines: ${JSON.stringify(lines)} }`] : []];
+  const found = await calls(stop, trains, options.join(', '), `aimedDepartureTime expectedDepartureTime realtime cancellation
+    serviceJourney { id journeyPattern { directionType } line { id publicCode transportMode } }`);
+  return found.map(call => ({
     // The same departure keeps this name when it is delayed.
     id: `${call.serviceJourney.id} ${call.aimedDepartureTime}`,
     at: new Date(call.expectedDepartureTime), live: call.realtime, cancelled: call.cancellation,
     to: call.destinationDisplay?.frontText ?? '', line: call.serviceJourney.line.publicCode ?? '',
-    mode: call.serviceJourney.line.transportMode
-  }));
+    mode: call.serviceJourney.line.transportMode, lineId: call.serviceJourney.line.id, direction: direction(call.serviceJourney)
+  })).filter(call => !chosen.length || chosen.some(way => goesThere(way, call)));
 }
 
 // The hour you are in, and the highest and lowest temperature until midnight.

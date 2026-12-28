@@ -61,7 +61,7 @@ function hint() {
   switch (pager.page) {
     case clockPage: return ['Swipe up for the clock', 'Swipe up for the calendar · Down for a timer',
       voiceServer ? 'Tap a day to see what’s on · Swipe up for your events' : 'Swipe down for the clock'][at] ?? 'Swipe down for the calendar';
-    case todayPage: return today.choosable ? 'Tap a departure to hear when to leave' : at < 1 ? 'Swipe up for your day' : at > 1 ? 'Swipe down for your day' : 'Swipe up for departures · Down for trains';
+    case todayPage: return today.choosable ? 'Tap the stop for your lines · A departure for when to leave' : at < 1 ? 'Swipe up for your day' : at > 1 ? 'Swipe down for your day' : 'Swipe up for departures · Down for trains';
     case pad: return at < notes.below ? 'Swipe up for your notes · Tap one to change it' : 'Swipe down for your reminders · Tap one to change it';
     case music: return !player.source ? 'Swipe for more' : at < 1 ? 'Swipe up for the song' : at > 1 ? 'Swipe down for the song' : 'Swipe up for a list · Down for volume';
     case video: return youtube.found?.length ? 'Hold a video to save it' : youtube.videos.length ? 'Hold a video to change it' : 'Swipe for more';
@@ -720,7 +720,10 @@ function animate(time) {
   const here = `${pager.page} ${inside(pager.page)?.page}`;
   if (here !== place && $('hint').classList.contains('resting')) say();
   place = here;
-  if (night) nightClock.step(dt, true);
+  if (night) {
+    nightClock.step(dt, true);
+    showLeft();
+  }
   if (pager.pages[clockPage].style.visibility !== 'hidden') clock.step(dt, reduced);
   // Follow the display's refresh rate. Static, reduced-motion poses need less work.
   if (frame == null || !reduced || time - frame >= 90) {
@@ -794,6 +797,14 @@ function nightOn() {
   $('night').hidden = false;
   $('exit').hidden = true;
   stayAwake();
+}
+
+// How much is left of a Focus, below the night clock.
+function showLeft() {
+  const minutes = Math.ceil(timer.left / 60000), text = !focus.on ? '' : minutes > 1 ? `${minutes} min left` : 'Less than a minute left', label = [nightClock.label, text].filter(Boolean).join(', ');
+  if ($('left').textContent !== text) $('left').textContent = text;
+  $('left').hidden = !text;
+  if ($('night').getAttribute('aria-label') !== label) $('night').setAttribute('aria-label', label);
 }
 
 // Keeps the screen on, where the browser allows it.
@@ -1061,7 +1072,7 @@ function connect() {
     }
   });
   today = new Today($('today'), $('stage'), {
-    stopDialog: $('stops'), todoDialog: $('todo'), goDialog: $('go'), next: () => calendar.next(), onNote: note,
+    stopDialog: $('stops'), linesDialog: $('lines-here'), todoDialog: $('todo'), goDialog: $('go'), next: () => calendar.next(), onNote: note,
     onGoing: () => {
       const { at, walk } = today.going;
       timer.prepare();
