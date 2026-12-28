@@ -1,5 +1,6 @@
-// Reminders, notes, to-dos and chess, shared by every device with the passcode. Each device keeps a copy
-// of its own, works without this, and sends only what changed. Browser/wwwroot/sync.js is the other half.
+// Reminders, notes, to-dos, chess, saved videos and followed channels, shared by every device with
+// the passcode. Each device keeps a copy of its own, works without this, and sends only what
+// changed. Browser/wwwroot/sync.js is the other half.
 // Notifications live here too, because most of them are about the reminders.
 import { Notifier } from './notify.js';
 
@@ -18,8 +19,16 @@ const kinds = {
     level: value => [0, 1, 2, 3, 4].includes(value), side: value => value === 1 || value === -1,
     played: value => Array.isArray(value) && value.length <= 2000 && value.every(move => /^[a-h][1-8][a-h][1-8][nbrq]?$/.test(move))
   },
-  record: Object.fromEntries([0, 1, 2, 3, 4].map(level => [level, maybe(sum)]))
+  record: Object.fromEntries([0, 1, 2, 3, 4].map(level => [level, maybe(sum)])),
+  video: {
+    video: maybe(value => /^[\w-]{11}$/.test(value)), list: maybe(value => /^[\w-]{12,64}$/.test(value)),
+    start: maybe(value => Number.isInteger(value) && value > 0 && value < 1e6), name: maybe(text(100))
+  },
+  channel: { channel: value => /^UC[\w-]{22}$/.test(value) }
 };
+// A page that is still open from before the others came doesn't name what it knows. It must neither get them nor
+// delete them because it doesn't have them.
+const first = ['todo', 'reminder', 'note', 'chess', 'record'];
 const valid = (kind, value) => {
   const shape = Object.hasOwn(kinds, kind) && kinds[kind];
   return Boolean(shape) && value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -39,19 +48,20 @@ export class Shared {
     // The name tells a device that the storage started over. An empty one must not empty the devices.
     shared ??= { store: crypto.randomUUID(), version: 0, items: [] };
     const { store, version } = shared;
-    if (ask.store === store && Array.isArray(ask.changes)) for (const change of ask.changes) this.change(shared, change ?? {});
+    const knows = Array.isArray(ask.kinds) ? Object.keys(kinds).filter(kind => ask.kinds.includes(kind)) : first;
+    if (ask.store === store && Array.isArray(ask.changes)) for (const change of ask.changes) this.change(shared, change ?? {}, knows);
     if (fresh || shared.version !== version) await this.storage.put('shared', shared);
     if (shared.version !== version) await this.notifier.plan();
     const known = ask.store === store && ask.version === shared.version;
-    return Response.json({ store, version: shared.version, ...!known && { items: shared.items } });
+    return Response.json({ store, version: shared.version, kinds: knows, ...!known && { items: shared.items.filter(({ kind }) => knows.includes(kind)) } });
   }
 
   // A change counts only if the device had seen the latest version. Otherwise it gets that one instead,
   // so a device that has been asleep can't undo what you did since, or bring back what you deleted.
-  change(shared, { id, kind, value, rev }) {
+  change(shared, { id, kind, value, rev }, knows) {
     if (typeof id !== 'string' || !/^[\w-]{1,60}$/.test(id)) return;
     const { items } = shared, index = items.findIndex(item => item.id === id), item = items[index];
-    if (rev !== (item?.rev ?? 0)) return;
+    if (rev !== (item?.rev ?? 0) || !knows.includes(item?.kind ?? kind)) return;
     if (value === null) {
       if (!item) return;
       items.splice(index, 1);
@@ -68,8 +78,8 @@ export class Shared {
   alarm() { return this.notifier.alarm(); }
 }
 
-export async function share(env, { store, version, changes, push, waiting }) {
-  const response = await env.SHARED.get(env.SHARED.idFromName('glint')).fetch('https://shared/', { method: 'POST', body: JSON.stringify({ store, version, changes, push, waiting }) });
+export async function share(env, { store, version, kinds, changes, push, waiting }) {
+  const response = await env.SHARED.get(env.SHARED.idFromName('glint')).fetch('https://shared/', { method: 'POST', body: JSON.stringify({ store, version, kinds, changes, push, waiting }) });
   if (!response.ok) throw new Error(`The shared storage answered ${response.status}`);
   return response.json();
 }

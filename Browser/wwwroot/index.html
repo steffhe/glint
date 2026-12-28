@@ -129,8 +129,8 @@
             <h3>What do you want to watch?</h3>
             <form class="find" role="search">
               <label><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><input type="search" enterkeyhint="search" maxlength="100" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube"></label>
-              <button type="button" aria-label="Back to your saved videos">Saved</button>
             </form>
+            <nav aria-label="Lists"></nav>
             <div class="shelf"></div>
             <div class="levels" aria-hidden="true"></div>
           </section>
@@ -165,7 +165,7 @@
       </div>
       <div id="tv" role="group" aria-label="Video" hidden>
         <div class="tube"></div>
-        <div><button>Close video</button><a target="_blank" rel="noopener">Open in YouTube</a></div>
+        <div><button class="shut">Close video</button><button class="next" hidden>Next in queue</button><a target="_blank" rel="noopener">Open in YouTube</a></div>
       </div>
       <div id="night" role="img" hidden><svg viewBox="0 0 344 114" aria-hidden="true"><circle cx="172" cy="42" r="8"/><circle cx="172" cy="78" r="8"/></svg><p hidden></p><p id="left" hidden></p></div>
       <div id="loading" role="status">
@@ -451,7 +451,7 @@
   <dialog id="video" aria-labelledby="video-title">
     <form method="dialog">
       <h2 id="video-title">Add a video</h2>
-      <label>Link to a video or playlist <input name="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="youtu.be/…" required></label>
+      <label>Link to a video, playlist or channel <input name="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="youtu.be/…" required></label>
       <label>Name (optional) <input name="name" maxlength="100" autocomplete="off"></label>
       <div class="actions">
         <button type="submit" value="save" class="primary">Save</button>
@@ -460,10 +460,29 @@
       </div>
     </form>
   </dialog>
+  <dialog id="more-video" aria-labelledby="more-video-title">
+    <form method="dialog">
+      <h2 id="more-video-title"></h2>
+      <div class="actions stack"></div>
+      <div class="actions"><button type="submit" value="cancel">Close</button></div>
+    </form>
+  </dialog>
+  <dialog id="follow" aria-labelledby="follow-title">
+    <form method="dialog">
+      <h2 id="follow-title">Your channels</h2>
+      <p></p>
+      <ul></ul>
+      <label>Link to a channel, or its name <input name="channel" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="@name" maxlength="200"></label>
+      <div class="actions">
+        <button type="submit" value="add" class="primary">Follow</button>
+        <button type="submit" value="cancel">Close</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="connect-youtube" aria-labelledby="connect-youtube-title">
     <form method="dialog">
-      <h2 id="connect-youtube-title">YouTube search</h2>
-      <p>Searching needs a free key from Google. Your Cloudflare Worker keeps it, and only the passcode opens it.</p>
+      <h2 id="connect-youtube-title">Connect YouTube</h2>
+      <p>Searching and following channels need a free key from Google. Your Cloudflare Worker keeps it, and only the passcode opens it.</p>
       <ol>
         <li>In Google Cloud, enable the <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a>.</li>
         <li>Create an <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">API key</a> in the same project, and restrict it to that API.</li>
@@ -472,7 +491,7 @@
       <p class="credit">Results come from YouTube. <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">YouTube’s terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google’s privacy policy</a> apply.</p>
       <label>Passcode <input type="password" autocomplete="current-password" required></label>
       <div class="actions">
-        <button type="submit" value="connect" class="primary">Search</button>
+        <button type="submit" value="connect" class="primary">Connect</button>
         <button type="submit" value="cancel" formnovalidate>Cancel</button>
       </div>
     </form>

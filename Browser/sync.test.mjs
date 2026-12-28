@@ -188,3 +188,66 @@ test('the server refuses what it does not know', async () => {
   const guessed = await worker.fetch(new Request('https://voice.example/shared', { method: 'POST', headers: { Origin: site }, body: '{"passcode":"guess"}' }), env);
   assert.equal(guessed.status, 401);
 });
+
+const video = (id, video = 'dQw4w9WgXcQ', more) => ({ id, video, ...more }), channel = (id, letter = 'a') => ({ id, channel: `UC${letter.repeat(22)}` });
+
+test('saved videos and channels are shared, and the same one is not there twice', async () => {
+  const cloud = server(), phone = device(cloud, { 'glint-youtube': [video('a'), { id: 'b', list: 'PLabcdefghijklmnop', name: 'Focus' }], 'glint-youtube-channels': [channel('c')] });
+  const computer = device(cloud, { 'glint-youtube': [video('d')], 'glint-youtube-channels': [channel('e'), channel('f', 'b')] });
+  await phone.pass();
+  await computer.pass();
+  await phone.pass();
+  for (const each of [phone, computer]) {
+    assert.deepEqual(each.read('youtube'), [video('a'), { id: 'b', list: 'PLabcdefghijklmnop', name: 'Focus' }]);
+    assert.deepEqual(each.read('youtube-channels'), [channel('c'), channel('f', 'b')]);
+  }
+  computer.write('youtube', [video('a')]);
+  await computer.pass();
+  await phone.pass();
+  assert.deepEqual(phone.read('youtube'), [video('a')]);
+});
+
+test('devices that already shared other things also look before they send their videos', async () => {
+  const cloud = server(), saved = id => ({ 'glint-todo': [todo('a')], 'glint-youtube': [video(id)] }), phone = device(cloud, saved('p')), computer = device(cloud, saved('c'));
+  await phone.pass();
+  await computer.pass();
+  // As it was before videos were shared.
+  cloud.kept.get('shared').items = cloud.kept.get('shared').items.filter(({ kind }) => kind === 'todo');
+  for (const [each, id] of [[phone, 'p'], [computer, 'c']]) {
+    const { kinds, items, ...base } = each.read('shared');
+    each.write('shared', { ...base, items: Object.fromEntries(Object.entries(items).filter(([, { kind }]) => kind === 'todo')) });
+    each.write('youtube', [video(id)]);
+  }
+  await phone.pass();
+  await computer.pass();
+  await phone.pass();
+  assert.deepEqual([phone.read('youtube'), computer.read('youtube')], [[video('p')], [video('p')]]);
+  assert.deepEqual([phone.texts('todo'), computer.texts('todo')], [['a'], ['a']]);
+});
+
+test('a page from before videos were shared neither gets them nor deletes them', async () => {
+  const cloud = server(), phone = device(cloud, { 'glint-youtube': [video('a')], 'glint-todo': [todo('t')] });
+  await phone.pass();
+  const { store, version, items } = await cloud.send({});
+  assert.deepEqual(items.map(({ id }) => id), ['t']);
+  const { rev } = cloud.kept.get('shared').items.find(({ id }) => id === 'a');
+  await cloud.send({ store, version, changes: [{ id: 'a', kind: 'video', value: null, rev }] });
+  assert.deepEqual(cloud.kept.get('shared').items.map(({ id }) => id).sort(), ['a', 't']);
+});
+
+test('an older voice server leaves the videos where they are', async () => {
+  const cloud = server(), { ask } = cloud, phone = device(cloud, { 'glint-youtube': [video('a')], 'glint-todo': [todo('t')] });
+  const sent = [];
+  cloud.ask = async (url, { body }) => {
+    const { kinds, ...old } = JSON.parse(body), response = await ask(url, { body: JSON.stringify(old) });
+    sent.push(...old.changes ?? []);
+    const { kinds: _, ...answer } = await response.json();
+    return Response.json(answer);
+  };
+  await phone.pass();
+  assert.deepEqual([phone.read('youtube'), sent.map(({ kind }) => kind)], [[video('a')], ['todo']]);
+  // Once it is new, they follow.
+  cloud.ask = ask;
+  await phone.pass();
+  assert.deepEqual(cloud.kept.get('shared').items.map(({ id }) => id).sort(), ['a', 't']);
+});

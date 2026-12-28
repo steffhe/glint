@@ -40,7 +40,7 @@ export const connections = ({ player, calendar, github, youtube, agents, store =
       }
     },
     youtube: {
-      name: 'YouTube search', open: () => youtube.connect(),
+      name: 'YouTube', open: () => youtube.connect(),
       async check() {
         if (!known()) return locked;
         const problem = await youtube.check();

@@ -34,7 +34,7 @@ class FakeGemini:
         self.loud = self.quiet = 0
         self.answers, self.mute, self.written = [], False, []
         self.notes, self.conversations = [], []
-        self.searches, self.pictures = [], []
+        self.searches, self.looked, self.pictures = [], [], []
         self.linked, self.meeting, self.failed, self.passed = False, None, False, False
         self.shared, self.version = {}, 0
         self.spotify = None
@@ -175,7 +175,7 @@ class FakeGemini:
                 del self.shared[change["id"]]
             else:
                 self.shared[change["id"]] = {**change, "rev": self.version}
-        route.fulfill(headers=cors, json=dict(store="test", version=self.version, items=list(self.shared.values())))
+        route.fulfill(headers=cors, json=dict(store="test", version=self.version, kinds=ask["kinds"], items=list(self.shared.values())))
 
     def client(self, route):
         cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type"}
@@ -192,6 +192,20 @@ class FakeGemini:
             return route.fulfill(status=204, headers=cors)
         ask = json.loads(route.request.post_data)
         assert ask["passcode"] == "sparkle"
+        ago = lambda **time: (datetime.now(timezone.utc) - timedelta(**time)).isoformat()
+        about = lambda i, **more: dict(video=f"video-{i:05}", name=f"Lava lamps & liquid shapes, part {i + 1}", channel="UC" + "a" * 22, by="Slow Things",
+                                       seconds=754 + 60 * i, published=ago(days=3 * i, hours=2), **more)
+        self.looked.append(ask)
+        if "videos" in ask:
+            return route.fulfill(headers=cors, json=dict(videos=[about(int(id[6:])) for id in ask["videos"] if id.startswith("video-")]))
+        if "handle" in ask:
+            return route.fulfill(headers=cors, json=dict(channels=[dict(channel="UC" + "b" * 22, name="Clockwork")] if ask["handle"] == "@clockwork" else []))
+        if "channels" in ask:
+            names = {"UC" + "a" * 22: "Slow Things", "UC" + "b" * 22: "Clockwork"}
+            fresh = [dict(video=f"fresh-{i:05}", name=title, channel=id, by=names[id], seconds=seconds, published=ago(hours=5 + 30 * i))
+                     for i, (id, title, seconds) in enumerate([("UC" + "b" * 22, "How a pendulum keeps time", 1325), ("UC" + "a" * 22, "One hour of falling rain", 3725),
+                                                               ("UC" + "a" * 22, "Honey, very slowly", 412)]) if id in ask["channels"]]
+            return route.fulfill(headers=cors, json=dict(videos=fresh, channels=[dict(channel=id, name=names[id]) for id in ask["channels"]]))
         # Settings only asks whether there is a key.
         if not ask["search"]:
             return route.fulfill(status=400, headers=cors, json=dict(error="search"))
@@ -201,7 +215,7 @@ class FakeGemini:
         if ask["search"] == "lava & lamps":  # Long enough to see the star at work.
             route.request.frame.page.wait_for_function("star().shape !== shape0")
         found = [] if ask["search"] == "nothing" else [
-            dict(video=f"video-{i:05}", name=f"Lava lamps &amp; liquid shapes, part {i + 1}") for i in range(12)]
+            {**about(i), "name": f"Lava lamps &amp; liquid shapes, part {i + 1}"} for i in range(12)]
         route.fulfill(headers=cors, json=dict(videos=found))
 
     def connect(self, socket):
@@ -1392,6 +1406,7 @@ def widgets(page, name, press, gemini):
             return route.fulfill(headers={"Access-Control-Allow-Origin": "*"}, json=dict(title="Liquid motion in twelve minutes"))
         route.fulfill(content_type="text/html", body="<body style='margin:0;background:#333'>")
     page.route("https://www.youtube.com/**", youtube)
+    page.route("https://www.youtube.com/iframe_api", lambda route: route.fulfill(content_type="text/javascript", body=FAKE_PLAYER))
     page.route("https://i.ytimg.com/**", lambda route: route.fulfill(
         content_type="image/svg+xml", body="<svg xmlns='http://www.w3.org/2000/svg' width='320' height='180'><path fill='#73b0d4' d='M0 0h320v180H0z'/></svg>"))
     page.screenshot(path=f"screens/{name}-youtube-start.png")
@@ -1410,7 +1425,7 @@ def widgets(page, name, press, gemini):
     expect(saved).to_have_count(3)
     expect(saved.first).to_have_text("Liquid motion in twelve minutes")
     page.wait_for_timeout(300)
-    expect(page.locator("#hint")).to_have_text("Hold a video to change it")
+    expect(page.locator("#hint")).to_have_text("Hold a video for more")
     page.screenshot(path=f"screens/{name}-youtube.png")
     saved.first.tap() if touch else saved.first.click()
     frame = page.locator(".tube iframe")
@@ -1422,10 +1437,11 @@ def widgets(page, name, press, gemini):
     assert box["width"] >= 200 and box["height"] >= 200, box
     assert page.evaluate("""([x, y, w, h]) => [.04, .5, .96].every(i => [.04, .5, .96].every(j =>
         document.elementFromPoint(x + w * i, y + h * j)?.tagName === 'IFRAME'))""", list(box.values()))
-    press("#tv button")
+    press("#tv .shut")
     expect(frame).to_have_count(0)
     at(5)
     saved.first.click(button="right")
+    press("#more-video >> text=Change or remove")
     press("#video [value=remove]")
     expect(saved).to_have_count(2)
     # Search, watch a result and save another one.
@@ -1439,9 +1455,9 @@ def widgets(page, name, press, gemini):
     page.evaluate("window.shape0 = star().shape")
     press("#connect-youtube .primary")
     expect(saved).to_have_count(12)
-    expect(saved.first).to_have_text("Lava lamps & liquid shapes, part 1")
+    expect(saved.first.locator("span:not(.picture)")).to_have_text(["Lava lamps & liquid shapes, part 1", "Slow Things", "12:34 · 2 h ago"])
     expect(find).to_have_value("lava & lamps")
-    expect(page.locator("#hint")).to_have_text("Hold a video to save it")
+    expect(page.locator("#hint")).to_have_text("Hold a video for more")
     page.wait_for_timeout(300)
     page.screenshot(path=f"screens/{name}-youtube-search.png")
     # Only the results scroll, and the wobble never brings up the page's scrollbars.
@@ -1454,10 +1470,9 @@ def widgets(page, name, press, gemini):
     assert find.bounding_box() == still and page.evaluate("moved") == 0
     saved.nth(4).tap() if touch else saved.nth(4).click()
     expect(frame).to_have_attribute("src", re.compile("/embed/video-00004"))
-    press("#tv button")
+    press("#tv .shut")
     saved.nth(4).click(button="right")
-    expect(page.locator("#video-title")).to_have_text("Save this video")
-    press("#video [value=save]")
+    press("#more-video >> text=/^Save$/")
     expect(page.locator("#hint")).to_have_text("Saved to your videos")
     for text, answer in (("nothing", "Nothing found"), ("too many", None)):
         find.fill(text)
@@ -1466,7 +1481,8 @@ def widgets(page, name, press, gemini):
             expect(page.locator("#youtube .videos p")).to_have_text(answer)
     expect(page.locator("#hint")).to_have_text("No searches left today.")
     expect(saved).to_have_count(3)
-    expect(saved.nth(2)).to_have_text("Lava lamps & liquid shapes, part 5")
+    expect(saved.nth(2).locator(".name")).to_have_text("Lava lamps & liquid shapes, part 5")
+    watching(page, name, press, gemini)
     # Typing in the search bar is not a shortcut key.
     find.fill("")
     find.press_sequentially("m2 fd")
@@ -1592,6 +1608,97 @@ def widgets(page, name, press, gemini):
     assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 1")
 
 
+# YouTube's script, with a player that only does as it is told.
+FAKE_PLAYER = """window.YT = { Player: class {
+    constructor(frame, { events }) {
+        Object.assign(this, { events, at: 0, of: 754, id: new URL(frame.src).pathname.split('/').pop(), loaded: [] });
+        window.tube = this;
+        setTimeout(() => events.onReady({ target: this }));
+    }
+    getCurrentTime() { return this.at; }
+    getDuration() { return this.of; }
+    getVideoUrl() { return `https://www.youtube.com/watch?v=${this.id}`; }
+    loadVideoById({ videoId, startSeconds }) { this.loaded.push([videoId, startSeconds]); this.id = videoId; this.at = startSeconds; }
+    say(data) { this.events.onStateChange({ data, target: this }); }
+} }; onYouTubeIframeAPIReady();"""
+
+
+def watching(page, name, press, gemini):
+    """The channels you follow, where you stopped, and the queue. Starts and ends with your saved videos."""
+    tab = lambda label: press(f"#youtube nav >> text={label}")
+    names = page.locator("#youtube .panel:not([inert]) .name")
+    first = page.locator("#youtube .panel:not([inert]) .tiles button").first
+    def more(label):
+        first.click(button="right")
+        page.wait_for_timeout(300)
+        page.screenshot(path=f"screens/{name}-youtube-more.png")
+        press(f"#more-video >> text={label}")
+    # What YouTube told about the videos is not mixed with what you saved.
+    assert all(set(video) <= {"id", "video", "list", "start", "name"} for video in page.evaluate("JSON.parse(localStorage['glint-youtube'])"))
+    page.wait_for_timeout(400)
+    page.screenshot(path=f"screens/{name}-youtube-saved.png")
+    tab("New")
+    press("#youtube .add")
+    channel = page.locator("#follow input")
+    for text, answer in (("vg.no", None), ("@nobody", "YouTube knows no @nobody")):
+        channel.fill(text)
+        press("#follow [value=add]")
+        if answer:
+            expect(page.locator("#follow p")).to_have_text(answer)
+    channel.fill("https://www.youtube.com/@clockwork/videos")
+    press("#follow [value=add]")
+    expect(page.locator("#follow li span")).to_have_text(["Clockwork"])
+    channel.fill("youtube.com/channel/UC" + "a" * 22)
+    press("#follow [value=add]")
+    expect(page.locator("#follow li span")).to_have_text(["Clockwork", "Slow Things"])
+    page.wait_for_timeout(600)
+    page.screenshot(path=f"screens/{name}-youtube-channels.png")
+    # Unfollowing can be undone while the list is open.
+    press("#follow li:first-child button")
+    expect(names).to_have_count(2)
+    press("#follow li:first-child button")
+    press("#follow [value=cancel]")
+    expect(names).to_have_text(["How a pendulum keeps time", "One hour of falling rain", "Honey, very slowly"])
+    page.wait_for_timeout(500)
+    page.screenshot(path=f"screens/{name}-youtube-new.png")
+    fits = """() => [...document.querySelectorAll('#youtube .panel:not([inert]) .tiles button')].every(button => {
+        const box = button.getBoundingClientRect(), stage = document.querySelector('#screen').getBoundingClientRect();
+        return box.bottom <= stage.bottom + 1 && [...button.children].every(part => part.getBoundingClientRect().bottom <= box.bottom + 1); })"""
+    assert page.evaluate(fits), "A video doesn't fit"
+    # Stop in the middle, and go on from there.
+    more("Add to queue")
+    expect(page.locator("#hint")).to_have_text("Added to your queue")
+    press("#youtube .panel:not([inert]) .tiles button:nth-child(3)")
+    page.wait_for_function("window.tube?.id === 'fresh-00002'")
+    page.wait_for_timeout(100)
+    page.evaluate("Object.assign(tube, { at: 200, of: 412 })")
+    page.screenshot(path=f"screens/{name}-video-next.png")
+    press("#tv .shut")
+    tab("Continue")
+    expect(names).to_have_text(["Honey, very slowly"])
+    expect(first).to_contain_text("4 min left")
+    page.wait_for_timeout(500)
+    page.screenshot(path=f"screens/{name}-youtube-continue.png")
+    first.click()
+    expect(page.locator(".tube iframe")).to_have_attribute("src", re.compile("fresh-00002.*start=197"))
+    page.wait_for_function("window.tube.at === 0")
+    page.wait_for_timeout(100)
+    # At the end, the queue takes over in the same player.
+    page.evaluate("tube.at = 412; tube.of = 412; tube.say(0)")
+    assert page.evaluate("tube.loaded") == [["fresh-00000", 0]]
+    expect(page.locator("#tv .next")).to_be_hidden()
+    press("#tv .shut")
+    expect(page.locator("#youtube .panel p")).to_have_text("Nothing to continue")
+    tab("Queue")
+    expect(page.locator("#youtube .panel p")).to_have_text("Hold a video to queue it")
+    tab("New")
+    more("Unfollow Clockwork")
+    expect(names).to_have_text(["One hour of falling rain", "Honey, very slowly"])
+    # New videos and names cost none of the day's searches.
+    assert all("search" not in ask for ask in gemini.looked if "channels" in ask or "handle" in ask)
+    tab("Saved")
+
+
 def by_voice(page, name, press, gemini):
     """Gemini opens the views, reads them and changes the timer and the to-do list."""
     def call(tool, **args):
@@ -1713,7 +1820,7 @@ def by_voice(page, name, press, gemini):
     page.wait_for_timeout(300)
     assert len(gemini.conversations) == talks + 1, gemini.conversations
     assert gemini.conversations[-1]["conversation"][0] == dict(who="you", text="Jeg har en katt."), gemini.conversations[-1]
-    press("#tv button")
+    press("#tv .shut")
     # After a goodbye, Glint has the last word and hangs up.
     press("#talk")
     expect(page.locator("#talk")).to_have_text("End talk")

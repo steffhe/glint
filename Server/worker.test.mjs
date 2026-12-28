@@ -199,6 +199,51 @@ test('searching YouTube needs the passcode, and keeps the key secret', async t =
   assert.equal((await find('x', { google: () => new Response('hidden-key', { status: 500 }) })).text, '{"error":"youtube"}');
 });
 
+test('a search also tells whose the videos are and how long, if YouTube does', async t => {
+  t.mock.method(console, 'error', () => {});
+  const use = { ...env, YOUTUBE_API_KEY: 'hidden-key' }, video = 'dQw4w9WgXcQ', channel = `UC${'a'.repeat(22)}`;
+  const details = { id: video, snippet: { title: 'Drops & dots', channelId: channel, channelTitle: 'Drops', publishedAt: '2026-12-01T10:00:00Z', liveBroadcastContent: 'none' }, contentDetails: { duration: 'PT1H2M5S' } };
+  let known = () => Response.json({ items: [details] });
+  const google = url => String(url).includes('/search?') ? Response.json({ items: [{ id: { videoId: video }, snippet: { title: 'Drops &amp; dots' } }] }) : known();
+  const about = { video, channel, by: 'Drops', published: '2026-12-01T10:00:00Z', seconds: 3725 };
+  const find = async ask => JSON.parse((await ask).text);
+  assert.deepEqual(await find(ask({ passcode: 'sparkle', search: 'drops' }, { path: 'videos', use, google })), { videos: [{ ...about, name: 'Drops &amp; dots' }] });
+  assert.deepEqual(await find(ask({ passcode: 'sparkle', videos: [video, video, 'no', 5] }, { path: 'videos', use, google })), { videos: [{ ...about, name: 'Drops & dots' }] });
+  known = () => Response.json({}, { status: 500 });
+  assert.deepEqual(await find(ask({ passcode: 'sparkle', search: 'drops' }, { path: 'videos', use, google })), { videos: [{ video, name: 'Drops &amp; dots' }] });
+});
+
+test('new videos from your channels come without a search', async t => {
+  t.mock.method(console, 'error', () => {});
+  const use = { ...env, YOUTUBE_API_KEY: 'hidden-key' }, [a, b, gone] = ['a', 'b', 'c'].map(letter => `UC${letter.repeat(22)}`);
+  const at = { 'video-old--': '2026-12-01T10:00:00Z', 'video-new--': '2026-12-20T10:00:00Z', 'video-shut-': '2026-12-21T10:00:00Z', 'video-soon-': '2026-12-22T10:00:00Z' };
+  let refused;
+  const google = address => {
+    const { pathname, searchParams: query } = new URL(address), what = pathname.split('/').pop();
+    if (refused) return refused;
+    if (what === 'channels') return Response.json({ items: query.has('forHandle') ? query.get('forHandle') === '@drops' ? [{ id: a, snippet: { title: 'Drops' } }] : undefined
+      : [[a, 'Drops'], [b, 'Empty']].map(([id, title]) => ({ id, snippet: { title }, contentDetails: { relatedPlaylists: { uploads: `list-${title}` } } })) });
+    if (what === 'playlistItems') return query.get('playlistId') === 'list-Empty' ? Response.json({ error: { errors: [{ reason: 'playlistNotFound' }] } }, { status: 404 })
+      : Response.json({ items: Object.entries(at).map(([videoId, videoPublishedAt]) => ({ contentDetails: { videoId, videoPublishedAt } })) });
+    assert.equal(what, 'videos');
+    return Response.json({ items: query.get('id').split(',').map(id => ({ id, contentDetails: { duration: 'PT45S' }, status: { embeddable: id !== 'video-shut-' },
+      snippet: { title: id, channelId: a, channelTitle: 'Drops', publishedAt: at[id], liveBroadcastContent: id === 'video-soon-' ? 'upcoming' : 'none' } })) });
+  };
+  const send = what => ask({ passcode: 'sparkle', ...what }, { path: 'videos', use, google });
+  const { text, calls } = await send({ channels: [a, b, gone, 'nonsense'] }), { videos, channels } = JSON.parse(text);
+  assert.deepEqual(videos.map(({ video }) => video), ['video-new--', 'video-old--']);
+  assert.deepEqual(channels, [{ channel: a, name: 'Drops' }, { channel: b, name: 'Empty' }]);
+  assert.ok(calls.every(({ url, headers }) => !String(url).includes('/search') && !String(url).includes('hidden-key') && headers['x-goog-api-key'] === 'hidden-key'));
+  assert.equal((await send({ handle: '@drops' })).text, JSON.stringify({ channels: [{ channel: a, name: 'Drops' }] }));
+  assert.equal((await send({ handle: '@nobody' })).text, '{"channels":[]}');
+  for (const what of [{ handle: 'drops' }, { channels: ['nonsense'] }, { videos: [] }, {}]) {
+    const { response, calls } = await send(what);
+    assert.deepEqual([response.status, calls.length], [400, 0]);
+  }
+  refused = Response.json({ error: { errors: [{ reason: 'quotaExceeded' }] } }, { status: 403 });
+  assert.equal((await send({ channels: [a] })).text, '{"error":"quota"}');
+});
+
 test('your devices get the Spotify Client ID with the passcode', async t => {
   t.mock.method(console, 'error', () => {});
   const app = '0123456789abcdef0123456789ABCDEF';
