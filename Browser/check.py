@@ -1153,12 +1153,14 @@ def planning(page, name, press, gemini):
     field("title").fill("Kaffe med Ola")
     field("date").fill(date.today().isoformat())
     field("time").fill("23:00")
+    field("end").focus()
     field("end").fill("23:58")
     page.wait_for_timeout(700)
     page.screenshot(path=f"screens/{name}-save-event.png")
     press("#plan [value=google]")
     expect(page.locator("#plan .bad")).to_contain_text("may or may not be saved")
     page.screenshot(path=f"screens/{name}-save-event-failed.png")
+    assert [gemini.saved[-1][what] for what in ("title", "allDay")] == ["Kaffe med Ola", False] and gemini.saved[-1]["end"][14:16] == "58", gemini.saved
     press("#plan [value=google]")
     expect(form).to_be_hidden()
     assert page.evaluate("opened.length") == 3 and opened()["text"] == ["Kaffe med Ola"]
