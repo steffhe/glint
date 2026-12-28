@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Chess, choose, judge, levels, text, turning, won } from './wwwroot/chess.js';
+import { Chess, between, choose, judge, levels, review, stride, text, won } from './wwwroot/chess.js';
 
 const play = (game, ...moves) => {
   for (const each of moves) assert.ok(game.play(game.moves.find(m => text(m) === each)), each);
@@ -53,7 +53,7 @@ test('judges both sides alike', () => {
 });
 
 test('finds checkmates and hanging pieces on the highest level, and with more time', () => {
-  for (const level of [levels.length - 1, { depth: 40, slip: 0, time: 1800 }]) {
+  for (const level of [levels.length - 1, { depth: 40, time: 1800 }]) {
     const mate = choose(new Chess('6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1'), level);
     assert.equal(text(mate.move), 'd1d8');
     assert.ok(mate.score > won - 200);
@@ -76,10 +76,37 @@ test('begins in more than one way', () => {
   assert.ok(first.size > 2, [...first]);
 });
 
-test('finds the move that decided a game', () => {
-  const lost = turning(['e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7'], -1);
-  assert.equal(lost.index, 5);
-  assert.notEqual(lost.better, 'g8f6');
-  assert.equal(turning(['f2f3', 'e7e5', 'g2g4', 'd8h4'], 1).index, 2);
-  assert.equal(turning(['g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6', 'f3g1', 'f6g8'], 0), null);
+test('overlooks what a person would on the lower levels, but not what just moved', () => {
+  // The queen on d5 can be taken by the pawn. She came there just now, or long ago.
+  const tries = (level, ...moves) => {
+    let taken = 0;
+    for (let i = 0; i < 200; i++) {
+      const game = play(new Chess('4k3/8/8/8/3qP3/2P5/8/4K2R b - - 0 1'), ...moves);
+      taken += ['e4d5', 'c3d4'].includes(text(choose(game, level).move));
+    }
+    return taken / 200;
+  };
+  const away = tries(0, 'e8e7'), near = tries(0, 'd4d5');
+  assert.ok(away > .3 && away < .9, away);
+  assert.ok(near > away, [near, away]);
+  assert.ok(tries(3, 'e8e7') > .85);
+});
+
+test('gets better in small steps when it follows you', () => {
+  assert.equal(between(0), levels[0]);
+  assert.equal(between(levels.length - 1), levels.at(-1));
+  const steps = Array.from({ length: (levels.length - 1) / stride }, (_, i) => between(i * stride));
+  steps.slice(1).forEach(({ depth, sight, whim }, i) => assert.ok(depth >= steps[i].depth && sight > steps[i].sight && whim < steps[i].whim, i));
+});
+
+test('looks back at the mistakes in a game', () => {
+  const lost = review(['e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7'], -1, -1);
+  assert.equal(lost.scores.length, 8);
+  assert.equal(lost.scores.at(-1), 1000);
+  assert.equal(lost.mistakes.at(-1).index, 5);
+  assert.notEqual(lost.mistakes.at(-1).better, 'g8f6');
+  assert.ok(lost.mistakes.every(({ side }) => side === -1));
+  // After a victory, also at what Glint did wrong.
+  assert.deepEqual(review(['f2f3', 'e7e5', 'g2g4', 'd8h4'], -1, 1).mistakes.map(({ index, side }) => [index, side]), [[2, 1]]);
+  assert.deepEqual(review(['g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6', 'f3g1', 'f6g8'], 1, 0).mistakes, []);
 });

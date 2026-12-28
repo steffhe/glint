@@ -143,10 +143,11 @@ test('a game goes on elsewhere once Glint has answered, and the record adds up',
   await computer.pass();
   assert.deepEqual(computer.changed, []);
   assert.equal(phone.read('chess').played.length, 3);
-  phone.write('chess', game('e2e4 e7e5 g1f3 b8c6'));
+  phone.write('chess', game('e2e4 e7e5 g1f3 b8c6', { level: 5, skill: 1.25 }));
   await phone.pass();
   await computer.pass();
   assert.equal(computer.read('chess').played.length, 4);
+  assert.equal(computer.read('chess').skill, 1.25);
   assert.deepEqual(computer.changed, ['chess']);
 });
 

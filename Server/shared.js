@@ -16,10 +16,10 @@ const kinds = {
   reminder: { text: text(120), at: time, again: maybe(time), repeat: maybe(value => ['daily', 'weekdays', 'weekly'].includes(value)) },
   note: { text: text(1000) },
   chess: {
-    level: value => [0, 1, 2, 3, 4].includes(value), side: value => value === 1 || value === -1,
+    level: value => [0, 1, 2, 3, 4, 5].includes(value), skill: maybe(value => Number.isFinite(value) && value >= 0 && value <= 4), side: value => value === 1 || value === -1,
     played: value => Array.isArray(value) && value.length <= 2000 && value.every(move => /^[a-h][1-8][a-h][1-8][nbrq]?$/.test(move))
   },
-  record: Object.fromEntries([0, 1, 2, 3, 4].map(level => [level, maybe(sum)])),
+  record: Object.fromEntries([0, 1, 2, 3, 4, 5].map(level => [level, maybe(sum)])),
   video: {
     video: maybe(value => /^[\w-]{11}$/.test(value)), list: maybe(value => /^[\w-]{12,64}$/.test(value)),
     start: maybe(value => Number.isInteger(value) && value > 0 && value < 1e6), name: maybe(text(100))

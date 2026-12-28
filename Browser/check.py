@@ -1266,13 +1266,52 @@ def chess(page, name, press, touch):
     expect(page.locator("#chess .shout")).to_be_hidden()
     page.wait_for_timeout(300)
     page.screenshot(path=f"screens/{name}-chess-over.png")
-    # Afterwards, Glint looks back at the mistake, and returns to the end.
+    # Afterwards, Glint looks back at the mistake, with an arrow for what was better.
+    more, line_of_play = page.locator("#chess small"), page.locator("#chess .past input")
+    expect(line_of_play).to_be_hidden()
     press("#chess .seat")
     expect(line).to_have_text("Glint: pawn to g4", timeout=15000)
-    expect(page.locator("#chess small")).to_have_text(re.compile("^Better: "))
+    expect(more).to_have_text(re.compile("^Glint’s mistake · Better: "))
     expect(square("d8")).to_have_attribute("aria-label", "d8, black queen")
-    page.wait_for_timeout(700)
+    expect(page.locator("#chess .arrow path")).to_have_count(1)
+    expect(page.locator("#chess .past i")).to_have_count(1)
+    page.wait_for_timeout(1000)
     page.screenshot(path=f"screens/{name}-chess-turn.png")
+    assert page.evaluate("""() => { const stage = document.getElementById('stage').getBoundingClientRect(), dots = document.getElementById('pages').getBoundingClientRect();
+        return [...document.querySelectorAll('#chess > *, #chess .past')].every(each => { const box = each.getBoundingClientRect();
+            return box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1 && box.left >= 0 && box.right <= innerWidth; }); }""")
+    # A swipe over the board is one move, and leaves the page where it is.
+    box = page.locator(squares).bounding_box()
+    middle, wide = box["y"] + box["height"] / 2, box["width"] / 5
+    def leaf(way):
+        path = [(box["x"] + box["width"] / 2 + way * wide * i / 6, middle) for i in range(7)]
+        if touch:
+            client = page.context.new_cdp_session(page)
+            for i, (x, y) in enumerate(path):
+                client.send("Input.dispatchTouchEvent", dict(type="touchMove" if i else "touchStart", touchPoints=[dict(x=x, y=y)]))
+            client.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+            client.detach()
+        else:
+            page.mouse.move(*path[0])
+            page.mouse.down()
+            for at in path[1:]:
+                page.mouse.move(*at)
+            page.mouse.up()
+    leaf(1)
+    expect(line).to_have_text("You: pawn to e5")
+    expect(more).to_have_text(re.compile("^Move 1 · "))
+    expect(page.locator("#chess .arrow path")).to_have_count(0)
+    leaf(-1)
+    expect(line).to_have_text("Glint: pawn to g4")
+    expect(page.locator('#pages [aria-label="Chess"]')).to_have_attribute("aria-current", "true")
+    # The line goes anywhere in the game.
+    line_of_play.focus()
+    page.keyboard.press("Home")
+    expect(line).to_have_text("The start")
+    page.keyboard.press("End")
+    expect(line).to_have_text("Checkmate. You won!")
+    press("#chess .seat")
+    expect(line).to_have_text("Glint: pawn to g4")
     press("#chess .seat")
     expect(line).to_have_text("Checkmate. You won!")
     expect(square("h4")).to_have_attribute("aria-label", "h4, black queen")
@@ -1283,6 +1322,24 @@ def chess(page, name, press, touch):
     press("#chess .undo")
     expect(square("d8")).to_have_attribute("aria-label", "d8, black queen")
     assert page.evaluate("JSON.parse(localStorage['glint-chess-record'])[0]") == [0, 0, 0]
+    # One level follows you: a victory makes Glint play better, and taking it back undoes that.
+    press("#chess .new")
+    page.locator("#new-game [name=level]").select_option("5")
+    expect(page.locator("#new-game .record")).to_contain_text("Now near Beginner")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-chess-match.png")
+    press("#new-game [value=start]")
+    expect(more).to_have_text(re.compile("^Match me, near Beginner"))
+    page.evaluate("""() => { localStorage['glint-chess'] = JSON.stringify({ level: 5, skill: .5, side: -1, played: 'f2f3 e7e5 g2g4'.split(' ') });
+        dispatchEvent(new StorageEvent('storage', { key: 'glint-chess' })); }""")
+    tap("d8")
+    tap("h4")
+    expect(line).to_have_text("Checkmate. You won!")
+    expect(more).to_contain_text("try harder")
+    skill = "JSON.parse(localStorage['glint-chess']).skill"
+    assert page.evaluate(skill) == .75
+    press("#chess .undo")
+    assert page.evaluate(skill) == .5
 
 
 def capshots(page, name, press, touch):
