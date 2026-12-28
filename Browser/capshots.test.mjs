@@ -130,3 +130,75 @@ test('Glint beats someone who does nothing', () => {
   assert.equal(arena.winner, 1);
   assert.deepEqual(arena.score, [0, goal]);
 });
+
+test('the sight warns on approach, goes gold in range and stays quiet on departure', () => {
+  for (const way of [-1, 1]) {
+    const arena = alone(), [you, glint] = arena.drones;
+    Object.assign(you, { angle: Math.PI, way });
+    Object.assign(glint, { angle: .6 * way, way: -way, drift: way });
+    assert.equal(arena.sight, 'idle');
+    run(arena, .08);
+    assert.equal(arena.sight, 'closing');
+    run(arena, .15);
+    assert.equal(arena.sight, 'gold');
+    run(arena, .15);
+    assert.equal(arena.sight, 'idle');
+    glint.angle = you.angle + Math.PI + way * .35;
+    glint.way = you.way;
+    assert.equal(arena.sight, 'idle');
+    glint.way *= -1;
+    glint.gone = .3;
+    assert.equal(arena.sight, 'idle');
+    you.wait = .1;
+    assert.equal(arena.sight, 'loading');
+  }
+});
+
+function incoming(seconds, error = 0) {
+  const arena = new Arena({ random: dice(5) }), [you, glint] = arena.drones;
+  Object.assign(you, { angle: Math.PI, way: 1, wait: .5 });
+  Object.assign(glint, { angle: 2.6 * seconds + error, way: -1, charge: seconds });
+  return arena;
+}
+
+test('a last-moment dodge reloads on the actual miss, even if the turn fired a shot', () => {
+  for (const wait of [0, .5]) {
+    const arena = incoming(.35), you = arena.drones[0], events = [];
+    arena.onEvent = kind => events.push(kind);
+    assert.equal(arena.danger, 'incoming');
+    run(arena, .18);
+    assert.equal(arena.danger, 'dodge');
+    you.wait = wait;
+    arena.act(0);
+    assert.equal(arena.danger, null);
+    assert.ok(you.wait > 0);
+    run(arena, .2);
+    assert.deepEqual(events, [wait ? 'turn' : 'shot', 'shot', 'dodge']);
+    assert.equal(you.wait, 0);
+    assert.deepEqual(arena.stats, { shots: wait ? 0 : 1, hits: 0, dodges: 1 });
+  }
+});
+
+test('an early turn, a shot already going wide or turning back into a hit earns no dodge', () => {
+  for (const [delay, error, twice] of [[.32, 0, false], [.16, .35, false], [.16, 0, true]]) {
+    const arena = incoming(delay, error);
+    arena.act(0);
+    if (twice) arena.act(0);
+    run(arena, delay + .03);
+    assert.equal(arena.stats.dodges, 0);
+    assert.ok(arena.drones[0].wait > 0);
+    assert.equal(arena.score[1], +twice);
+  }
+});
+
+test('accuracy counts grazes and capshots, but not empty turns', () => {
+  const arena = alone(), [you, glint] = arena.drones;
+  for (const offset of [.5, .16, .1]) {
+    you.wait = 0;
+    glint.angle = you.angle + Math.PI + offset;
+    arena.act(0);
+    arena.act(0);
+  }
+  assert.deepEqual(arena.stats, { hits: 2, shots: 3, dodges: 0 });
+  assert.deepEqual(new Arena().stats, { hits: 0, shots: 0, dodges: 0 });
+});

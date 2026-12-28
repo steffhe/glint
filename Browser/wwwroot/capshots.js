@@ -1,4 +1,4 @@
-import { Arena, goal, reach, spot } from './arena.js';
+import { Arena, goal, spot } from './arena.js';
 
 // The Capshots page: you against Glint on a round platform in space, after the 3D shooter Capshots.
 // arena.js has the rules. This draws them flat, with the drones, caps and Orbit map of the real game.
@@ -6,7 +6,7 @@ const key = 'glint-capshots', soundKey = 'glint-capshots-sound';
 // The colours of Capshots itself: the Orbit map, the menus' blue for you and orange for the opponent, and gold for a capshot.
 const colors = {
   floor: '#46556b', hull: '#dfe6ef', gap: '#8f9db0', line: '#5fe3e0', slot: '#34425a', lid: '#36455a', solar: '#1f4680', star: '#dbe6f5',
-  shell: '#f1f5fa', screen: '#0a0d14', earth: '#2f6fb5', land: '#4f9a78', gun: '#2f8f94', trim: '#8a3f9e', core: '#bfeaff', gold: '#ffcc4d', ink: '#0a0d14', text: '#ebf3ff', white: '#ffffff'
+  shell: '#f1f5fa', screen: '#0a0d14', earth: '#2f6fb5', land: '#4f9a78', gun: '#2f8f94', trim: '#8a3f9e', core: '#bfeaff', gold: '#ffcc4d', danger: '#ff606f', text: '#ebf3ff', white: '#ffffff'
 };
 // Yours is the cap of the logo.
 const sides = [
@@ -23,7 +23,7 @@ const lines = {
   scored: ['Yoink! Your cap', 'Capshot!', 'It suits me better'],
   loose: ['Whoa, it’s slipping!', 'Not my cap!', 'That was close'],
   loosened: ['Your cap is loose!', 'One more and it’s mine'],
-  last: ['Match point!', 'Next cap wins!']
+  last: ['Match point!', 'One cap to go!']
 };
 // The cap of the logo, in pieces around the middle of the head's top. It is one wide, and its bill points left.
 const cap = {
@@ -119,6 +119,12 @@ export class Capshots {
       sound(kind);
     } else if (kind === 'return') {
       drone.born = this.time;
+    } else if (kind === 'dodge') {
+      this.quip = 'Perfect dodge!';
+      this.onFeel('shocked');
+      this.splash(at, colors.line, 8, true);
+      if (!this.still) this.rings.push({ at, color: colors.line, age: 0 });
+      sound('dodge');
     } else if (kind === 'graze') {
       const hurt = arena.drones[1 - who];
       hurt.squash = 1;
@@ -142,7 +148,8 @@ export class Capshots {
       this.last = at;
       sound(who ? 'capLost' : 'capshot');
       if (arena.winner !== null) return this.finish(who);
-      this.quip = pick(arena.score[who] === goal - 1 ? lines.last : who ? lines.scored : lines.hurt);
+      this.quip = arena.score.every(n => n === goal - 1) ? 'Next cap wins!' :
+        pick(arena.score[who] === goal - 1 ? lines.last : who ? lines.scored : lines.hurt);
       this.onFeel(who ? 'pleased' : 'shocked');
     }
     this.tellAll();
@@ -168,14 +175,16 @@ export class Capshots {
   }
 
   tellAll() {
-    const { state, arena: { score, winner }, saved: { streak, best } } = this, won = winner === 0;
+    const { state, arena: { score, winner, stats }, saved: { streak, best } } = this, won = winner === 0;
+    const hits = stats.shots ? `${stats.hits}/${stats.shots} hits` : 'No shots';
+    const results = `${hits} · ${stats.dodges} dodge${stats.dodges === 1 ? '' : 's'}`;
     const wins = count => count > 1 ? `${count} in a row` : '1 win', row = wins(streak), record = best ? `Best: ${wins(best)}` : `First to ${goal} caps`;
     const [line, more] = {
       ready: ['Capshots', `One tap shoots and turns. First to ${goal} caps`],
-      playing: [this.quip, streak ? `${row} · Glint is quicker now` : record],
+      playing: [this.quip, streak ? `${row} · Glint is quicker now` : 'Ready on cyan · Fire on gold · Dodge on red'],
       paused: ['Paused', 'Tap the platform to go on'],
       encore: ['Winner shot!', won ? 'You took the last cap' : 'Glint took the last cap'],
-      over: [won ? 'You won!' : 'Glint won', won ? `${row}${this.record && streak > 1 ? ', your best yet' : ''}. Glint gets quicker` : `${record}. Tap to try again`]
+      over: [won ? 'You won!' : 'Glint won', `${results} · ${won ? row + (this.record && streak > 1 ? ' (new best)' : '') : record} · Tap to play`]
     }[state];
     if (this.line.textContent !== line) this.line.textContent = line;
     if (this.more.textContent !== more) this.more.textContent = more;
@@ -188,7 +197,7 @@ export class Capshots {
     const { arena: { score, winner }, saved: { streak, best } } = this;
     return {
       rules: `First to knock off ${goal} caps. The person starts a round by tapping the platform.`, person_wins_in_a_row: streak, person_best_in_a_row: best,
-      ...score[0] + score[1] && { person: score[0], you: score[1] }, ...winner !== null && { last_round: winner ? 'you won' : 'the person won' }
+      ...score[0] + score[1] && { person: score[0], you: score[1] }, ...winner !== null && { last_round: winner ? 'you won' : 'the person won', person_stats: { ...this.arena.stats } }
     };
   }
 
@@ -274,15 +283,13 @@ export class Capshots {
     this.platform();
     this.board();
     for (const shot of this.shots) this.shot(shot);
-    // The winning capshot sends up a column of gold.
-    if (zoom > .01 && last) this.box(last.x - .11 * zoom, last.y - 1.6 * zoom, .22 * zoom, 1.6 * zoom + .1, .11 * zoom, colors.gold);
     // The one in front covers the other.
     const order = drones.map((drone, who) => ({ drone, who, y: Math.sin(drone.angle) })).sort((a, b) => a.y - b.y);
     for (const { drone, who } of order) this.drone(who, drone);
-    if (!drones[0].gone && this.state === 'playing') this.aim(drones[0], drones[1]);
+    if (!drones[0].gone && this.state === 'playing') this.aim(drones[0]);
     for (const { at, color, age } of this.rings) {
       const part = age / .5;
-      pen.lineWidth = .07 * (1 - part);
+      pen.lineWidth = .035 * (1 - part);
       pen.strokeStyle = color;
       this.circle(at.x, at.y - .07, .18 + .45 * (1 - (1 - part) ** 3), true);
     }
@@ -295,7 +302,6 @@ export class Capshots {
     for (const each of this.caps) this.flyingCap(each);
     pen.restore();
     pen.setTransform(unit, 0, 0, unit, half, half);
-    pen.lineJoin = 'round';
     if (this.stamp < stamped) this.shout();
   }
 
@@ -369,13 +375,13 @@ export class Capshots {
   // The platform is jelly: a capshot makes it wobble along the way it came from.
   platform() {
     const { pen, wobble } = this;
-    const disc = radius => {
+    const disc = (radius, start = 0, sweep = turn) => {
       pen.beginPath();
-      for (let i = 0; i < 72; i++) {
-        const angle = turn * i / 72, r = radius * (1 + (this.still ? 0 : wobble.size) * Math.cos(2 * (angle - wobble.angle)));
+      for (let i = 0; i <= 72; i++) {
+        const angle = start + sweep * i / 72, r = radius * (1 + (this.still ? 0 : wobble.size) * Math.cos(2 * (angle - wobble.angle)));
         pen.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
       }
-      pen.closePath();
+      if (sweep === turn) pen.closePath();
     };
     const fill = (radius, color) => {
       disc(radius);
@@ -394,10 +400,12 @@ export class Capshots {
       pen.stroke();
     }
     fill(1.13, colors.floor);
-    // The drones follow the line of light.
+    // Leave a little space around the sight so its marks stay distinct from the orbit.
     pen.strokeStyle = colors.line;
     pen.lineWidth = .014;
-    disc(1);
+    const you = this.arena.drones[0];
+    const gap = this.state === 'playing' && !you.gone ? .16 : 0;
+    disc(1, gap ? you.angle + Math.PI + gap : 0, turn - 2 * gap);
     pen.stroke();
   }
 
@@ -441,22 +449,45 @@ export class Capshots {
     this.cap(x + (to.x - x) * over, y + (to.y - y) * over, .32 + .14 * Math.sin(Math.PI * up) * (1 - part) - .11 * over, sides[1 - who], -1, spin * 2 / 1.5);
   }
 
-  // Where a shot lands, straight across, with Capshots' own crosshair. It closes in and turns gold when Glint is in it,
-  // and opens up while the gun is empty.
-  aim({ angle, wait, load }, other) {
-    const { pen } = this, { x, y } = spot(angle + Math.PI), on = !wait && !other.gone && Math.abs(this.arena.miss(0)) < reach, empty = wait / load;
-    const from = on ? .06 : .08 + .05 * empty, to = from + .07 * (1 - .75 * empty);
-    for (const [color, width] of [[colors.ink, .042], [on ? colors.gold : colors.white, .022]]) {
-      pen.strokeStyle = pen.fillStyle = color;
-      pen.lineWidth = width;
-      this.circle(x, y, width * .75);
+  // Opposite you, the sight closes from cyan to gold. A ring fills while a tap can only turn.
+  aim({ angle, wait, load }) {
+    const { pen, arena: { sight, danger } } = this, { x, y } = spot(angle + Math.PI);
+    if (danger) {
+      // Bracket your own drone, so the warning never hides the target.
+      const at = spot(angle), urgent = danger === 'dodge';
+      pen.strokeStyle = urgent ? colors.danger : sides[1].main;
+      pen.lineWidth = urgent ? .035 : .024;
       pen.beginPath();
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        pen.moveTo(x + dx * from, y + dy * from);
-        pen.lineTo(x + dx * to, y + dy * to);
+      for (const side of [-1, 1]) {
+        pen.moveTo(at.x + side * .28, at.y - .14);
+        pen.lineTo(at.x + side * .215, at.y - .07);
+        pen.lineTo(at.x + side * .28, at.y);
       }
       pen.stroke();
     }
+    if (sight === 'loading') {
+      const start = -turn / 4;
+      pen.lineWidth = .024;
+      pen.strokeStyle = colors.gap;
+      this.circle(x, y, .098, true);
+      pen.strokeStyle = sides[0].main;
+      pen.beginPath();
+      pen.arc(x, y, .098, start, start + turn * (1 - wait / load));
+      pen.stroke();
+      return;
+    }
+    // Four rounded marks spread on approach and tighten around a hit.
+    const on = sight === 'gold', soon = sight === 'closing';
+    const gap = on ? .045 : soon ? .078 : .06, length = on ? .06 : .045;
+    pen.strokeStyle = pen.fillStyle = on ? colors.gold : soon ? colors.line : colors.white;
+    pen.lineWidth = on ? .034 : soon ? .03 : .022;
+    this.circle(x, y, pen.lineWidth * .6);
+    pen.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      pen.moveTo(x + dx * gap, y + dy * gap);
+      pen.lineTo(x + dx * (gap + length), y + dy * (gap + length));
+    }
+    pen.stroke();
   }
 
   // A shot is there at once. Its streak runs after it and gets thinner.
@@ -555,14 +586,9 @@ export class Capshots {
     pen.save();
     pen.translate(0, -.47);
     pen.scale(size, size);
-    pen.rotate(-.05);
-    pen.transform(1, 0, -.16, 1, 0, 0);
-    pen.font = '700 .33px "Barlow Condensed", Barlow, sans-serif';
+    pen.font = '700 .27px "Barlow Condensed", Barlow, sans-serif';
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
-    pen.lineWidth = .09;
-    pen.strokeStyle = colors.ink;
-    pen.strokeText('CAPSHOT!', 0, 0);
     pen.fillStyle = colors.gold;
     pen.fillText('CAPSHOT!', 0, 0);
     pen.restore();
