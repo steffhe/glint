@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Atlas, Battle, body, bolt, brain, catchTime, cooling, every, field, full, goal, landing, levels, lifetime, loading, magazine, maps, opponent, protection, spawns, step, styles } from './wwwroot/battle.js';
+import { Atlas, Battle, body, bolt, brain, catchTime, cooling, every, field, forms, full, goal, head, landing, levels, lifetime, loading, magazine, maps, opponent, protection, spawns, step, styles } from './wwwroot/battle.js';
 
 // The same numbers every time.
 const dice = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -97,7 +97,7 @@ test('shots stop at walls, and four of them break a crate', () => {
   assert.equal(next.battle.changed, 1);
 });
 
-test('three hits drop a cap, and a third player can steal it', () => {
+test('three hits through the middle drop a cap, and a third player can steal it', () => {
   const { battle, you, heard, put } = alone();
   Object.assign(you, { x: 12, y: 11 });
   const other = put(1, 18, 11);
@@ -105,15 +105,96 @@ test('three hits drop a cap, and a third player can steal it', () => {
   run(battle, 1.1);
   battle.steer({ fire: false });
   assert.equal(other.health, 0);
-  assert.equal(you.outs, 1);
+  assert.deepEqual([you.outs, you.capshots], [1, 1]);
   assert.deepEqual([you.score, battle.caps.length], [0, 1]);
   // Someone else is nearer.
   const thief = put(2, 27, 14);
-  Object.assign(battle.caps[0], { x: 25, y: 14, dx: 0, dy: 0 });
+  Object.assign(battle.caps[0], { x: 25, y: 14, dx: 0, dy: 0, age: landing });
   run(battle, .6);
   // It slides the last bit by itself.
   assert.deepEqual([you.score, thief.score, battle.caps.length], [0, 1, 0]);
   assert.equal(heard.filter(({ kind }) => kind === 'take').length, 1);
+});
+
+test('only a last shot through the middle is a capshot', () => {
+  for (const [away, clean] of [[head - .05, true], [head + .05, false]]) {
+    const { battle, you, heard, put } = alone(), other = put(1, 18, 11);
+    Object.assign(you, { x: 12, y: 11 });
+    const shot = { owner: 0, form: 'pistol', x: 17, y: 11 + away, dx: 17, dy: 0 };
+    for (let i = 0; i < full; i++) battle.hurt(other, { ...shot });
+    assert.ok(other.gone);
+    assert.deepEqual([you.outs, you.capshots, battle.caps.length], [1, Number(clean), Number(clean)]);
+    assert.equal(Boolean(heard.find(({ kind }) => kind === 'out').cap), clean);
+  }
+});
+
+test('a dash into a back snatches the cap, and into a front only pushes', () => {
+  for (const angle of [0, Math.PI]) {
+    const { battle, you, heard, put } = alone(), other = put(1, 18, 11);
+    Object.assign(you, { x: 14, y: 11, angle: Math.PI / 2 });
+    Object.assign(other, { angle, order: { x: 0, y: 0, angle, fire: false, dash: false } });
+    assert.equal(battle.back(you), undefined);
+    battle.steer({ x: 1, y: .2 });
+    assert.equal(battle.back(you), angle ? undefined : other);
+    battle.steer({ dash: true });
+    run(battle, .3);
+    assert.equal(battle.caps.length, 0);
+    assert.equal(you.score, angle ? 0 : 1);
+    assert.equal(heard.filter(({ kind }) => kind === (angle ? 'shove' : 'snatch')).length, 1);
+    if (!angle) continue;
+    assert.ok(other.x > 18.5 && other.health < full);
+  }
+  // Nobody is snatched while they are protected, and a shield takes it.
+  const { battle, you, put } = alone(), other = put(1, 17, 11);
+  Object.assign(you, { x: 14, y: 11 });
+  Object.assign(other, { angle: 0, shield: 1 });
+  battle.steer({ x: 1, y: 0, dash: true });
+  run(battle, .2);
+  assert.deepEqual([you.score, other.shield, other.health], [0, 0, full]);
+  battle.drones[0].score = goal - 1;
+  Object.assign(you, { x: 14, y: 11, cool: 0 });
+  Object.assign(other, { x: 17, y: 11, vx: 0 });
+  battle.steer({ x: 1, y: 0, dash: true });
+  run(battle, .2);
+  assert.equal(battle.winner, 0);
+});
+
+test('the gun changes its form for one cell', () => {
+  const { battle, you, put } = alone(), other = put(1, 18, 11);
+  const take = kind => {
+    Object.assign(you, { x: 15, y: 11 });
+    battle.power = { x: 15, y: 11, kind };
+    run(battle, step);
+    assert.deepEqual([you.form, you.ammo], [kind, forms[kind].shots]);
+  };
+  // One shot through the middle.
+  take('sniper');
+  Object.assign(you, { x: 10, y: 11 });
+  battle.steer({ angle: 0, fire: true });
+  run(battle, .4);
+  assert.deepEqual([you.fired, you.capshots], [1, 1]);
+  battle.steer({ fire: false });
+  // All of a shotgun, close by, and it doesn't reach far.
+  Object.assign(put(1, 18, 11), { health: full });
+  take('shotgun');
+  Object.assign(you, { wait: 0 });
+  battle.steer({ fire: true });
+  run(battle, .3);
+  assert.deepEqual([you.fired, you.capshots], [2, 2]);
+  battle.steer({ fire: false });
+  Object.assign(put(1, 27, 11), { health: full });
+  take('shotgun');
+  battle.steer({ fire: true });
+  run(battle, 3);
+  assert.equal(other.health, full);
+  assert.equal(battle.bolts.filter(({ age }) => age > 1).length, 0);
+  run(battle, 2);
+  assert.equal(you.form, 'pistol');
+  take('machine');
+  Object.assign(other, { gone: 1e9 });
+  const { fired } = you;
+  run(battle, 1);
+  assert.ok(you.fired - fired >= 11, String(you.fired - fired));
 });
 
 test('catch a rival cap in flight, deny your own and expire an abandoned cap', () => {
@@ -205,19 +286,9 @@ test('a power-up comes every 15 seconds and does what it says', () => {
   take('shield');
   for (let i = 0; i < 3; i++) battle.hurt(you, { owner: 1, dx: 0, dy: 0 });
   assert.equal(you.health, full - 1);
-  take('triple');
-  battle.steer({ angle: 0, fire: true });
-  run(battle, step);
-  assert.equal(battle.bolts.length, 3);
-  assert.equal(you.ammo, magazine - 1);
-  run(battle, 5);
-  Object.assign(you, { ammo: magazine, load: 0, wait: 0, fired: 0 });
-  take('rapid');
-  run(battle, .5);
-  assert.ok(you.fired >= 5, String(you.fired));
 });
 
-test('the seventh cap ends the match, and nothing happens after it', () => {
+test('the last cap ends the match, and nothing happens after it', () => {
   const { battle, you, heard } = alone();
   for (let i = 0; i < goal + 2; i++) battle.caps.push({ owner: 1, x: you.x, y: you.y, dx: 0, dy: 0, age: 1 });
   run(battle, 1);

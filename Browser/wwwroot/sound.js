@@ -49,6 +49,16 @@ const sounds = {
   // The Arena has many shots, so they are short and quiet, and those of the others quieter still.
   bolt: () => drop(980, 360, .08, { loud: .13 }),
   boltFar: () => drop(620, 260, .06, { loud: .035 }),
+  blast: () => {
+    drop(520, 90, .2, { loud: .22 });
+    drop(900, 200, .1, { loud: .1 });
+  },
+  rail: () => {
+    drop(1700, 240, .26, { loud: .2 });
+    drop(260, 80, .2, { loud: .2 });
+  },
+  // A hit through the middle rings higher.
+  clean: () => drop(1300, 1760, .1, { loud: .16, type: 'triangle' }),
   tick: () => drop(900, 1300, .06, { loud: .14, type: 'triangle' }),
   block: () => drop(500, 760, .12, { loud: .14, type: 'triangle' }),
   glass: () => [2350, 3170, 4120].forEach((hz, i) => drop(hz, hz * .7, .12, { delay: .023 * i, loud: .045, type: 'triangle' })),

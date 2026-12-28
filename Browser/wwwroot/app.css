@@ -345,6 +345,7 @@ body:not(.still) #capshots .arena:active{scale:none}
 .field .hold{right:10px;top:8px;width:44px}
 .field .dash{width:60px;height:60px;translate:-50% -50%;border-radius:50%;touch-action:none}
 .field .dash svg{width:26px;height:26px}
+.field .dash.open{background:#ffcc4d;color:#101b29}
 #capshots.battle .side{position:absolute;inset:0;margin:auto;width:min(370px,100% - 24px);height:max-content;max-height:100%;overflow-y:auto;align-content:flex-start;padding:14px;border-radius:22px;background:var(--panel);gap:10px;translate:none}
 #capshots.battle .side>div:not(.modes),#capshots.battle .tally{flex:0 0 100%}
 #capshots.battle .side p{font-size:30px}

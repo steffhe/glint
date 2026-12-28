@@ -98,7 +98,17 @@ export class Painter {
   }
 
   // The gun points right. Its core fills while it loads.
-  gun(full) {
+  gun(full, form = 'pistol') {
+    if (form === 'shotgun') {
+      this.box(.05, -.036, .08, .072, .012, colors.gun);
+      this.box(.115, -.042, .016, .084, .004, colors.trim);
+    } else if (form === 'machine') {
+      this.box(.05, -.026, .13, .02, .006, colors.trim);
+      this.box(.05, .006, .13, .02, .006, colors.trim);
+    } else if (form === 'sniper') {
+      this.box(.05, -.012, .22, .024, .006, colors.trim);
+      this.box(.25, -.02, .022, .04, .006, colors.gun);
+    }
     this.box(-.045, -.03, .11, .06, .014, colors.gun);
     this.box(.02, -.03, .018, .06, .004, colors.trim);
     this.box(.06, -.02, .04, .04, .01, colors.trim);

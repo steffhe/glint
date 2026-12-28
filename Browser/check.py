@@ -1413,7 +1413,7 @@ def capshots(page, name, press, touch):
 
 
 def battle(page, name, press, touch):
-    """The other game on the page: move, shoot, dash and pause in the Arena, and play until somebody has seven caps."""
+    """The other game on the page: move, shoot, dash and pause in the Arena, and play until somebody has five caps."""
     line, field = page.locator("#capshots p"), page.locator("#capshots .field")
     page.evaluate("localStorage.removeItem('glint-arena')")
     press("#capshots [data-mode=arena]")

@@ -1,16 +1,27 @@
-// The rules of Capshots Arena: four drones on one small map, with cover, dashes and power-ups. Knocking out a drone only
-// drops its cap. Rival caps score, recovering your own denies. Everything here runs at 60 steps per second without a browser, and
+// The rules of Capshots Arena: four drones on one small map, with cover, dashes and power-ups. As in Cap Grab in Capshots,
+// only a capshot, a last shot through the middle of a drone, drops its cap. Rival caps score, recovering your own denies,
+// and a dash into someone's back snatches the cap at once. Everything here runs at 60 steps per second without a browser, and
 // the same random numbers give the same match. battle-view.js draws it. Lengths are in units, and a drone is 1.6 wide.
 export const field = { width: 30, height: 22 };
-export const step = 1 / 60, goal = 7, body = .8, full = 3, magazine = 10;
-export const loading = 1, cooling = 2.5, boosted = 5, protection = 1.5, away = 2, every = 15, landing = .6;
-export const kinds = ['rapid', 'shield', 'triple', 'repair'];
+export const step = 1 / 60, goal = 5, body = .8, full = 3, magazine = 10;
+export const loading = 1, cooling = 2.5, protection = 1.5, away = 2, every = 15, landing = 1.35;
+// The forms of the one gun. Damage is in bars of health, and head is how much more a shot through the middle does. The
+// pistol loads again, the others last for one cell. A shotgun's shots go only so far.
+export const forms = {
+  pistol: { shots: magazine, pace: .2, damage: 1, head: 1, speed: 17, move: 1, fan: [0] },
+  shotgun: { shots: 7, pace: .5, damage: .6, head: 1, speed: 17, move: 1.05, fan: [0, -.1, .1, -.2, .2], far: 8 },
+  machine: { shots: 30, pace: 1 / 12, damage: .6, head: 1, speed: 17, move: .92, fan: [0] },
+  sniper: { shots: 5, pace: 1, damage: 2, head: 2, speed: 36, move: .85, fan: [0] }
+};
+export const kinds = ['shotgun', 'machine', 'sniper', 'shield', 'repair'];
 export const maps = { orbit: 'Orbital Yard', downtown: 'Downtown', site: 'Test Site 07' };
 export const levels = ['Easy', 'Normal', 'Hard'];
 export const catchTime = .15, lifetime = 15;
-const speed = 6.6, dash = { length: 4 * body, time: 8 * step }, pace = .2;
-export const bolt = { speed: 17, size: .2 };
-const reach = body + .55, pull = 2.8;  // How close a cap or a power-up has to be, and from where a cap slides to you.
+const speed = 6.6, dash = { length: 4 * body, time: 8 * step };
+export const bolt = { speed: forms.pistol.speed, size: .2 };
+export const head = .45;  // How near the middle a shot has to pass.
+const grab = 2 * body + .35, rear = Math.PI / 3, shove = { damage: .6, speed: 16 };
+const reach = body + .55, high = body + .2, pull = 2.8;  // How close a cap or a power-up has to be, also in the air, and from where a cap slides to you.
 const middle = { x: field.width / 2, y: field.height / 2 };
 export const spawns = [[2, 2], [28, 2], [2, 20], [28, 20]].map(([x, y]) => ({ x, y }));
 
@@ -84,17 +95,18 @@ export class Battle {
   changed = 0;  // Counts the crates that are gone, so that routes are found again.
 
   // Drone 0 is you. The brains steer the others, and each is called with the battle and its drone for what to do next.
-  // onEvent hears of shot, spark, hit, block, crack, crate, dash, out, take, deny, return, appear, power, empty and over.
+  // onEvent hears of shot, spark, hit, block, crack, crate, dash, out, snatch, shove, take, deny, return, appear, power,
+  // empty and over. An out has a cap only if it was a capshot.
   constructor({ map = 'orbit', brains = [], random = Math.random, onEvent = () => { } } = {}) {
     Object.assign(this, { map, walls: build(map), brains, random, onEvent });
     this.next = every;
     this.drones = spawns.map((at, id) => ({
       id, ...at, before: { ...at }, vx: 0, vy: 0, angle: Math.atan2(middle.y - at.y, middle.x - at.x), order: still(),
-      score: 0, outs: 0, fired: 0, hits: 0, ...this.fit()
+      score: 0, outs: 0, capshots: 0, fired: 0, hits: 0, ...this.fit()
     }));
   }
 
-  fit() { return { health: full, ammo: magazine, load: 0, wait: 0, cool: 0, rush: 0, gone: 0, safe: 0, shield: 0, rapid: 0, triple: 0 }; }
+  fit() { return { health: full, form: 'pistol', ammo: magazine, load: 0, wait: 0, cool: 0, rush: 0, gone: 0, safe: 0, shield: 0 }; }
 
   // Whether nothing stands between two places, for a shot or for something larger.
   clear(a, b, size = bolt.size) { return this.walls.every(wall => meets(a, b, wall, size) === Infinity); }
@@ -113,36 +125,75 @@ export class Battle {
     for (const drone of this.drones) drone.gone ? this.rest(drone) : this.move(drone);
     this.part();
     for (const drone of this.drones) if (!drone.gone) this.shoot(drone);
+    if (this.winner !== null) return;
     this.fly();
     this.collect();
   }
 
   move(drone) {
-    const { order } = drone, long = Math.hypot(order.x, order.y), way = long > 1 ? 1 / long : 1;
-    for (const name of ['cool', 'wait', 'safe', 'rapid', 'triple']) drone[name] = Math.max(0, drone[name] - step);
+    const { order } = drone, long = Math.hypot(order.x, order.y), way = long > 1 ? 1 / long : 1, fast = speed * forms[drone.form].move;
+    for (const name of ['cool', 'wait', 'safe']) drone[name] = Math.max(0, drone[name] - step);
     if (order.dash && !drone.cool && !drone.rush) {
-      const angle = long > .2 ? Math.atan2(order.y, order.x) : drone.angle;
+      const back = this.back(drone), angle = back ? Math.atan2(back.y - drone.y, back.x - drone.x) : this.heading(drone);
       Object.assign(drone, { cool: cooling, rush: dash.time, way: { x: Math.cos(angle), y: Math.sin(angle) } });
       this.onEvent('dash', { drone });
     }
     order.dash = false;
     if (drone.rush > 1e-9) {
       drone.rush -= step;
-      const fast = dash.length / dash.time;
-      drone.x += drone.way.x * fast * step;
-      drone.y += drone.way.y * fast * step;
+      const rush = dash.length / dash.time;
+      drone.x += drone.way.x * rush * step;
+      drone.y += drone.way.y * rush * step;
       drone.vx = drone.way.x * speed;
       drone.vy = drone.way.y * speed;
+      this.grab(drone);
     } else {
       drone.rush = 0;
       const soft = 1 - Math.exp(-9 * step);
-      drone.vx += (order.x * way * speed - drone.vx) * soft;
-      drone.vy += (order.y * way * speed - drone.vy) * soft;
+      drone.vx += (order.x * way * fast - drone.vx) * soft;
+      drone.vy += (order.y * way * fast - drone.vy) * soft;
       drone.x += drone.vx * step;
       drone.y += drone.vy * step;
     }
     this.keep(drone, body);
     if (order.angle !== null) drone.angle = order.angle;
+  }
+
+  // Where a dash goes: the way it moves, or else the way it looks.
+  heading({ order, angle }) { return Math.hypot(order.x, order.y) > .2 ? Math.atan2(order.y, order.x) : angle; }
+
+  // Whether one is behind the other.
+  behind(drone, other) { return Math.abs(bend(other.angle + Math.PI, Math.atan2(drone.y - other.y, drone.x - other.x))) < rear; }
+
+  // The drone whose cap a dash would snatch now, if there is one. A dash bends a little towards it.
+  back(drone) {
+    const way = this.heading(drone);
+    return this.drones.filter(each => each !== drone && !each.gone && !each.safe && far(drone, each) < dash.length + grab - .3 && this.behind(drone, each)
+      && Math.abs(bend(way, Math.atan2(each.y - drone.y, each.x - drone.x))) < .45 && this.clear(drone, each, body)).sort((a, b) => far(drone, a) - far(drone, b))[0];
+  }
+
+  // A dash ends at the first one it meets. From behind it takes the cap, and from anywhere else it pushes.
+  grab(drone) {
+    const other = this.drones.find(each => each !== drone && !each.gone && far(drone, each) < grab && (each.x - drone.x) * drone.way.x + (each.y - drone.y) * drone.way.y > 0 && this.clear(drone, each, .06));
+    if (!other) return;
+    drone.rush = 0;
+    drone.safe = 0;
+    const at = { x: (drone.x + other.x) / 2, y: (drone.y + other.y) / 2 }, behind = this.behind(drone, other);
+    if (this.blocked(other, drone, at)) return;
+    other.struck = { by: drone.id, time: this.time };
+    if (behind) {
+      this.fall(other, drone);
+      drone.score++;
+      this.onEvent('snatch', { drone: other, by: drone });
+      this.crown(drone);
+      return;
+    }
+    other.vx += drone.way.x * shove.speed;
+    other.vy += drone.way.y * shove.speed;
+    other.health -= shove.damage;
+    if (other.health > 1e-6) return this.onEvent('shove', { drone: other, by: drone, at });
+    this.fall(other, drone);
+    this.onEvent('out', { drone: other, by: drone, cap: null });
   }
 
   // Out of the walls and inside the edges.
@@ -189,17 +240,20 @@ export class Battle {
       return;
     }
     if (!drone.order.fire || drone.wait > 1e-9) return;
-    drone.wait = drone.rapid ? pace / 2 : pace;
+    const { form } = drone, { fan, speed, pace } = forms[form], blast = { clean: new Set() };
+    drone.wait = pace;
     drone.safe = 0;
-    for (const turn of drone.triple ? [-.17, 0, .17] : [0]) {
+    drone.fired++;
+    for (const turn of fan) {
       const angle = drone.angle + turn, x = Math.cos(angle), y = Math.sin(angle);
       // It leaves from inside the drone, so that a gun can't reach through a wall.
-      this.bolts.push({ owner: drone.id, x: drone.x, y: drone.y, before: { x: drone.x, y: drone.y }, dx: x * bolt.speed, dy: y * bolt.speed, angle, age: 0 });
-      drone.fired++;
+      this.bolts.push({ owner: drone.id, form, blast, x: drone.x, y: drone.y, before: { x: drone.x, y: drone.y }, dx: x * speed, dy: y * speed, angle, age: 0 });
     }
     this.onEvent('shot', { drone });
     if (--drone.ammo) return;
-    drone.load = loading;
+    // After its one cell, another form turns back into the pistol.
+    if (form === 'pistol') drone.load = loading;
+    else Object.assign(drone, { form: 'pistol', ammo: magazine });
     this.onEvent('empty', { drone });
   }
 
@@ -208,6 +262,7 @@ export class Battle {
       const from = { x: shot.x, y: shot.y }, to = { x: shot.x + shot.dx * step, y: shot.y + shot.dy * step };
       shot.before = from;
       shot.age += step;
+      if (shot.age * forms[shot.form].speed > (forms[shot.form].far ?? Infinity)) return false;
       let first = 1, what = null;
       for (const wall of this.walls) {
         const at = meets(from, to, wall, bolt.size);
@@ -241,25 +296,51 @@ export class Battle {
     this.onEvent('crate', { wall, at: { x: wall.x + wall.width / 2, y: wall.y + wall.height / 2 } });
   }
 
-  hurt(drone, shot) {
-    const by = this.drones[shot.owner];
-    // Two bolts can arrive in the same step.
-    if (drone.gone) return;
-    by.hits++;
-    if (drone.safe || drone.shield) {
-      if (!drone.safe) drone.shield--;
-      return this.onEvent('block', { drone, by, at: shot });
-    }
-    drone.health--;
-    drone.vx += shot.dx * .3;
-    drone.vy += shot.dy * .3;
-    drone.struck = { by: by.id, time: this.time };
-    if (drone.health) return this.onEvent('hit', { drone, by, at: shot });
+  // Whether something keeps it from being hurt. A shield takes two hits.
+  blocked(drone, by, at) {
+    if (!drone.safe && !drone.shield) return false;
+    if (!drone.safe) drone.shield--;
+    this.onEvent('block', { drone, by, at });
+    return true;
+  }
+
+  fall(drone, by) {
     by.outs++;
     Object.assign(drone, this.fit(), { health: 0, gone: away, vx: 0, vy: 0 });
-    const cap = { owner: drone.id, shooter: by.id, x: drone.x, y: drone.y, dx: shot.dx * .6, dy: shot.dy * .6, age: 0 };
-    this.caps.push(cap);
+  }
+
+  hurt(drone, shot) {
+    const by = this.drones[shot.owner], { damage, head: more } = forms[shot.form ?? 'pistol'], long = Math.hypot(shot.dx, shot.dy);
+    // Two bolts can arrive in the same step.
+    if (drone.gone) return;
+    // One hit for each time the trigger was pulled, however many shots of a shotgun arrive.
+    if (!shot.blast?.hit) by.hits++;
+    if (shot.blast) shot.blast.hit = true;
+    if (this.blocked(drone, by, shot)) return;
+    // Does its line pass near the middle? For a shotgun, one of the shots is enough.
+    const middle = Math.abs((drone.x - shot.x) * shot.dy - (drone.y - shot.y) * shot.dx) < head * long;
+    if (middle) shot.blast?.clean.add(drone.id);
+    const clean = middle || Boolean(shot.blast?.clean.has(drone.id));
+    drone.health -= damage * (middle ? more : 1);
+    drone.vx += shot.dx / long * 5 * damage || 0;
+    drone.vy += shot.dy / long * 5 * damage || 0;
+    drone.struck = { by: by.id, time: this.time };
+    if (drone.health > 1e-6) return this.onEvent('hit', { drone, by, at: shot, clean });
+    this.fall(drone, by);
+    let cap = null;
+    if (clean) {
+      by.capshots++;
+      cap = { owner: drone.id, shooter: by.id, x: drone.x, y: drone.y, dx: shot.dx / long * 9.5, dy: shot.dy / long * 9.5, age: 0 };
+      this.caps.push(cap);
+    }
     this.onEvent('out', { drone, by, cap });
+  }
+
+  // Enough caps end the match.
+  crown(drone) {
+    if (drone.score < goal || this.winner !== null) return;
+    this.winner = drone.id;
+    this.onEvent('over', { drone });
   }
 
   rest(drone) {
@@ -278,8 +359,8 @@ export class Battle {
       cap.age += step;
       cap.x += cap.dx * step;
       cap.y += cap.dy * step;
-      cap.dx *= Math.exp(-5 * step);
-      cap.dy *= Math.exp(-5 * step);
+      cap.dx *= Math.exp(-2.8 * step);
+      cap.dy *= Math.exp(-2.8 * step);
       // The last bit it comes by itself, faster the nearer you are.
       const near = cap.age > landing && nearest(cap, pull), gap = near && far(near, cap);
       if (gap > .1) {
@@ -291,17 +372,16 @@ export class Battle {
     }
     this.caps = this.caps.filter(cap => {
       if (cap.age > landing + lifetime) return false;
-      // Catch on the way up, or recover your own cap to deny the point.
-      const drone = this.winner === null && cap.age >= catchTime && nearest(cap, reach);
+      // Catch it in the air by being right under it, or recover your own cap to deny the point.
+      const drone = this.winner === null && cap.age >= catchTime && nearest(cap, cap.age < landing ? high : reach);
       if (!drone) return true;
       if (drone.id === cap.owner) {
         this.onEvent('deny', { drone, cap });
         return false;
       }
       drone.score++;
-      if (drone.score === goal) this.winner = drone.id;
       this.onEvent('take', { drone, cap });
-      if (this.winner !== null) this.onEvent('over', { drone });
+      this.crown(drone);
       return false;
     });
     if (this.winner !== null) return;
@@ -317,7 +397,8 @@ export class Battle {
     const { kind } = this.power;
     this.power = null;
     if (kind === 'repair') lucky.health = full;
-    else lucky[kind] = kind === 'shield' ? 2 : boosted;
+    else if (kind === 'shield') lucky.shield = 2;
+    else Object.assign(lucky, { form: kind, ammo: forms[kind].shots, load: 0, wait: 0 });
     this.onEvent('power', { drone: lucky, kind });
   }
 }
@@ -432,7 +513,7 @@ export function brain(style) {
         return { at: cap, worth: (cap.owner === me.id ? 5 : style.caps * 12) + (contested ? 6 : 0) - gap };
       }), ...battle.power ? [{ at: battle.power, worth: style.power * 9 - far(me, battle.power) }] : []]
         .filter(({ worth }) => worth > 0).sort((a, b) => b.worth - a.worth)[0];
-      if (style.careful && target && !hide && (me.health === 1 || me.load > .3) && battle.clear(me, target)) hide = me.health === 1 ? 2.2 : 1;
+      if (style.careful && target && !hide && (me.health <= 1 || me.load > .3) && battle.clear(me, target)) hide = me.health <= 1 ? 2.2 : 1;
       goalAt = prize?.at ?? (hide && target ? cover(battle, map, me, target) : null) ?? target;
       way = goalAt ? map.route(me, goalAt) : [];
     }
@@ -447,12 +528,12 @@ export function brain(style) {
       firing = !firing;
       pulse = firing ? style.burst * (.6 + .8 * random()) : (.6 + .7 * random()) * (style.rest ?? 1);
     }
-    const order = { x: 0, y: 0, angle, fire: false };
+    const order = { x: 0, y: 0, angle, fire: false }, gun = forms[me.form], range = { shotgun: 3, sniper: 10 }[me.form] ?? style.range;
     if (sight) {
-      const gap = far(me, target), later = .8 * gap / bolt.speed;
+      const gap = far(me, target), later = .8 * gap / gun.speed;
       const wish = Math.atan2(target.y + target.vy * later - me.y, target.x + target.vx * later - me.x) + slip, off = bend(angle, wish);
       angle += clamp(off, -style.turn * step, style.turn * step);
-      order.fire = firing && seen > style.react && Math.abs(off) < .12 && !target.safe;
+      order.fire = firing && seen > style.react && Math.abs(off) < .12 && !target.safe && gap < (gun.far ?? Infinity);
     } else if (way.length) angle += clamp(bend(angle, Math.atan2(way[0].y - me.y, way[0].x - me.x)), -4 * step, 4 * step);
     order.angle = angle;
 
@@ -462,14 +543,19 @@ export function brain(style) {
       if (gap > .15) Object.assign(order, { x: (at.x - me.x) / gap, y: (at.y - me.y) / gap });
     };
     const direct = goalAt && battle.clear(me, goalAt, room);
-    if (goalAt && goalAt === target && sight && far(me, target) < style.range + 1.5) {
+    if (goalAt && goalAt === target && sight && far(me, target) < range + 1.5) {
       // Around the target, a little nearer or farther.
-      const gap = far(me, target), x = (target.x - me.x) / gap, y = (target.y - me.y) / gap, near = clamp((gap - style.range) / 2, -1, 1);
+      const gap = far(me, target), x = (target.x - me.x) / gap, y = (target.y - me.y) / gap, near = clamp((gap - range) / 2, -1, 1);
       Object.assign(order, { x: x * near - y * slide, y: y * near + x * slide });
     } else if (direct) go(goalAt);
     else {
       while (way.length > 1 && battle.clear(me, way[1], room) || way.length && far(me, way[0]) < .3) way.shift();
       if (way.length) go(way[0]);
+    }
+
+    // Someone's back is an open cap.
+    if (sight && !me.cool && seen > style.react && random() < style.dash * step * 3 && battle.behind(me, target) && far(me, target) < dash.length + 1) {
+      return { ...order, x: (target.x - me.x) / far(me, target), y: (target.y - me.y) / far(me, target), dash: true };
     }
 
     // Punish a straight rush by dashing across its line of fire, never into a wall.
@@ -489,12 +575,12 @@ export function brain(style) {
     // Now and then it sees a shot coming, and slips aside.
     for (const shot of battle.bolts) {
       if (shot.owner === me.id || wary.has(shot) || shot.age < .16) continue;
-      const x = me.x - shot.x, y = me.y - shot.y, along = (x * shot.dx + y * shot.dy) / bolt.speed, across = (x * shot.dy - y * shot.dx) / bolt.speed;
+      const x = me.x - shot.x, y = me.y - shot.y, fast = Math.hypot(shot.dx, shot.dy), along = (x * shot.dx + y * shot.dy) / fast, across = (x * shot.dy - y * shot.dx) / fast;
       if (along < 0 || along > 6 || Math.abs(across) > 1.1) continue;
       wary.add(shot);
       if (random() > (style.intercept ? .6 : .3)) continue;
       const side = across > 0 ? 1 : -1;
-      Object.assign(order, { x: side * shot.dy / bolt.speed, y: -side * shot.dx / bolt.speed });
+      Object.assign(order, { x: side * shot.dy / fast, y: -side * shot.dx / fast });
       order.dash = random() < style.dash;
       slide *= -1;
       break;
