@@ -281,6 +281,14 @@ Glint can also open its views and answer from them. For example:
 - "Remember that I like strong coffee", "Hva husker du om meg?" or "Glem at jeg liker kaffe"
 - "Show me your face" to go back
 
+### Search the web
+
+Ask about something recent, or anything Glint may not know, such as "Who won the match yesterday?", "When does IKEA close today?" or "Søk opp hva en varmepumpe koster". Gemini decides when to search Google, and answers from what it finds. Real questions get a fuller answer, and small talk stays short. When Google sends them along, its search suggestions and up to five sources are shown with the answer: under it while you write, and above the subtitles while you talk. They open in a new tab. Google's [terms](https://ai.google.dev/gemini-api/terms) want the suggestions shown as they are, and don't allow the results to be kept or learned from, so such an answer is left out of what [Glint remembers](#memory). Google keeps the question and the answer for 30 days.
+
+Google lists search as [supported on the free tier](https://aistudio.google.com/docs/pricing) for this model. With billing on, it is 5,000 searches a month and then $14 per 1,000, so leave billing off. If Google turns the search down, or the free limit is reached twice within ten minutes, Glint goes on without it for ten minutes and says so if you ask.
+
+### What is sent
+
 When you ask, what that view shows is sent to Gemini so that it can answer. This can include event titles, to-dos, reminders, notes, the names of your stops, and repository and pull request titles. Nothing is sent from views you don't ask about. Music and videos are started by touch, and nothing about Spotify is sent.
 
 A small Cloudflare Worker in `Server/` holds the API key. It checks your passcode and gives the page a token that can only open this one kind of voice session. Audio goes straight to Google and does not pass through the Worker.

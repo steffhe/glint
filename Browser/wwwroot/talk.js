@@ -13,6 +13,7 @@ const faint = 30;  // Weaker sound than this is no voice.
 // It therefore clears by itself, and a shorter conversation stays under it afterwards.
 const pauses = [20000, 20000, 25000], careful = 600000;
 let carefulUntil = 0;
+let plainUntil = 0;  // Without web search, because Google turned it down.
 // Now and then Gemini ends its turn without a word, or goes quiet after a view has answered.
 const nudge = '(A note from the page, not from the person: they have not heard an answer yet. ' +
   'Answer their last message now, in the language they used, without mentioning this note.)';
@@ -39,7 +40,7 @@ function decode(text) {
 }
 
 export class Talk {
-  #server; #passcode; #onWords; #onHeard; #onFeeling; #onAction; #onPause; #onSlow; #onSilent; #onEnd;
+  #server; #passcode; #onWords; #onHeard; #onFeeling; #onAction; #onPause; #onSlow; #onSilent; #onFound; #onEnd;
   #context; #stream; #source; #capture; #silence; #input; #output; #voice; #socket; #handle;
   #samples = new Float32Array(2048);
   #echo = new Echo();
@@ -58,6 +59,8 @@ export class Talk {
   #nudges = 0;
   #spoke = false;
   #fresh = true;
+  #found;  // What a web search gave this answer, which Google wants shown with it.
+  #worded = false;  // This answer has begun.
   #leaving = false;
   #failures = 0;
   #lastExchange = 0;
@@ -70,7 +73,7 @@ export class Talk {
   ready = false;
   paused = false;
 
-  constructor(server, passcode, { voice = true, handle, before, onWords, onHeard, onFeeling, onAction, onPause, onSlow, onSilent, onEnd }) {
+  constructor(server, passcode, { voice = true, handle, before, onWords, onHeard, onFeeling, onAction, onPause, onSlow, onSilent, onFound, onEnd }) {
     this.voice = voice;
     this.#handle = handle;
     this.#before = before;
@@ -84,6 +87,7 @@ export class Talk {
     this.#onPause = onPause;
     this.#onSlow = onSlow;
     this.#onSilent = onSilent;
+    this.#onFound = onFound;
     this.#onEnd = onEnd;
   }
 
@@ -122,6 +126,8 @@ export class Talk {
     this.#nudges = 0;
     this.#written = text;
     this.#acted = false;
+    this.#found = null;
+    this.#worded = false;
     if (this.#socket?.ready) this.#send({ realtimeInput: { text } });
     else this.#waiting.push(text);
   }
@@ -271,8 +277,12 @@ export class Talk {
         await this.#open();
         break;
       } catch (error) {
-        if (error.code !== 'quota') throw error;
-        limited = true;
+        if (error.code === 'quota') limited = true;
+        else if (error.refused && Date.now() >= plainUntil) {
+          // It may be the search that Google refuses, and talking matters more.
+          plainUntil = Date.now() + careful;
+          limited = false;
+        } else throw error;
       }
     }
     this.paused = false;
@@ -286,11 +296,11 @@ export class Talk {
       response = await fetch(this.#server, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: this.#passcode, handle: this.#handle, careful: Date.now() < carefulUntil }),
+        body: JSON.stringify({ passcode: this.#passcode, handle: this.#handle, careful: Date.now() < carefulUntil, ...Date.now() < plainUntil && { plain: true } }),
       });
     } catch { throw new TalkError('server'); }
     const answer = await response.json().catch(() => ({}));
-    if (!response.ok) throw new TalkError(answer.error ?? 'server');
+    if (!response.ok) throw Object.assign(new TalkError(answer.error ?? 'server'), { refused: answer.error === 'gemini' });
     if (this.#ended) throw new TalkError('stopped');
 
     const socket = this.#socket = new WebSocket(live + encodeURIComponent(answer.token));
@@ -311,7 +321,8 @@ export class Talk {
         clearTimeout(timer);
         console.warn('Voice connection closed', event.code, event.reason);
         const limited = /quota|exhausted|rate.?limit/i.test(event.reason);
-        if (!socket.ready) reject(new TalkError(limited ? 'quota' : 'connection'));
+        // 1007, 1008 and 1011 are Google's own refusals. Others are the network.
+        if (!socket.ready) reject(Object.assign(new TalkError(limited ? 'quota' : 'connection'), { refused: [1007, 1008, 1011].includes(event.code) }));
         else if (limited) this.#reopen(true);
         else this.#reopen();
       };
@@ -324,6 +335,8 @@ export class Talk {
     this.#drop();
     if (this.#farewell) return this.stop(this.#last.reason);
     if (++this.#failures > 3) return this.stop('connection');
+    // A shorter conversation did not help, so the searches may be what is used up.
+    if (limited && Date.now() < carefulUntil) plainUntil = Date.now() + careful;
     try {
       // What the limit refused was never answered, and may not be in Gemini's memory.
       const again = limited && this.#busy && !this.#acted && !this.#waiting.length;
@@ -352,7 +365,14 @@ export class Talk {
       this.#pending.delete(id);
     }
     if (!serverContent) return;
-    if (serverContent.inputTranscription?.text) this.#onHeard(serverContent.inputTranscription.text);
+    if (serverContent.inputTranscription?.text) {
+      // The words can arrive after the answer to them has begun.
+      if (this.#worded && this.#fresh) {
+        this.#found = null;
+        this.#worded = false;
+      }
+      this.#onHeard(serverContent.inputTranscription.text);
+    }
     if (serverContent.interrupted) {
       if (this.#farewell && !this.#last.canWait) return this.stop(this.#last.reason);
       this.#farewell = undefined;
@@ -371,11 +391,15 @@ export class Talk {
     if (serverContent.outputTranscription?.text) {
       const { text } = serverContent.outputTranscription, fresh = this.#fresh;
       this.#fresh = false;
+      const first = !this.#worded;
+      this.#worded = true;
       this.#answered();
       // Subtitles keep the voice's pace. Whoever writes wants to read right away.
       if (this.voice) this.#cue(() => this.#onWords(text, fresh));
       else this.#onWords(text, fresh);
+      if (first && this.#found) this.#show();
     }
+    if (serverContent.groundingMetadata) this.#collect(serverContent.groundingMetadata);
     if (serverContent.turnComplete || serverContent.interrupted) {
       this.#fresh = true;
       this.#failures = 0;
@@ -390,6 +414,21 @@ export class Talk {
       this.#answerCalls();
       if (this.#owed) this.#expect(2500);
     }
+  }
+
+  // A search can be told about in several pieces, and before or after the words.
+  #collect({ searchEntryPoint, groundingChunks }) {
+    const { suggestions, sources = [] } = this.#found ?? {};
+    const more = (groundingChunks ?? []).map(({ web }) => web).filter(web => web?.uri && !sources.some(({ uri }) => uri === web.uri));
+    this.#found = { suggestions: searchEntryPoint?.renderedContent ?? suggestions, sources: [...sources, ...more] };
+    if (this.#worded) this.#show();
+  }
+
+  #show() {
+    const found = this.#found;
+    if (!found.suggestions && !found.sources.length) return;
+    if (this.voice) this.#cue(() => this.#onFound(found));
+    else this.#onFound(found);
   }
 
   #answered() {

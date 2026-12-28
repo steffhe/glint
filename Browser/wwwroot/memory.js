@@ -116,10 +116,16 @@ export class Memory {
 
   hear(who, text) {
     const last = this.#lines.at(-1);
-    if (last?.who === who) last.text += text;
+    if (last?.who === who) last.text += last.web ? '' : text;
     else this.#lines.push({ who, text });
     let size = this.#lines.reduce((sum, line) => sum + line.text.length, 0);
     while (size > longest && this.#lines.length > 1) size -= this.#lines.shift().text.length;
+  }
+
+  // Google doesn't let its search results be kept or learned from, so the notes never see that answer.
+  searched() {
+    const last = this.#lines.findLast(({ who }) => who === 'glint');
+    if (last) Object.assign(last, { text: '(An answer from a web search.)', web: true });
   }
 
   // Hands the conversation over to be remembered. If that fails, it goes along with the next one.

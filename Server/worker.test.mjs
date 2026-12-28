@@ -65,6 +65,16 @@ test('Gemini knows the day and answers in the language it hears', async () => {
   assert.match(text, /English and Norwegian bokmål/);
 });
 
+test('Gemini can search the web, unless Google turned that down', async () => {
+  const opened = async body => JSON.parse((await ask({ passcode: 'sparkle', ...body })).calls[0].body).bidiGenerateContentSetup;
+  const usual = await opened({}), plain = await opened({ plain: true });
+  assert.deepEqual(usual.tools[1], { googleSearch: {} });
+  assert.match(usual.systemInstruction.parts[0].text, /You can search the web/);
+  assert.equal(plain.tools.length, 1);
+  assert.match(plain.systemInstruction.parts[0].text, /cannot search the web right now/);
+  assert.deepEqual((await opened({ plain: 'yes' })).tools, usual.tools);
+});
+
 test('nothing reaches Google without the passcode', async () => {
   for (const body of [{ passcode: 'Sparkle' }, { passcode: '' }, {}, null, { passcode: ['sparkle'] }]) {
     const { response, calls } = await ask(body);

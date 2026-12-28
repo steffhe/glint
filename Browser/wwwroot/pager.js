@@ -97,7 +97,7 @@ export class Pager {
     // A finger can swipe from a search bar, unless you are typing there.
     const typing = e.pointerType === 'mouse' || e.target === document.activeElement;
     // A chess piece you can move goes with the finger instead.
-    if (!this.enabled() || e.target.closest('.mine') || e.target.closest(typing ? 'input, #exit, #chat' : 'input:not([type=search]), #exit, #chat')) return;
+    if (!this.enabled() || e.target.closest('.mine') || e.target.closest(typing ? 'input, #exit, #chat, #found' : 'input:not([type=search]), #exit, #chat, #found')) return;
     this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp, speed: 0, target: e.target };
   }
 
