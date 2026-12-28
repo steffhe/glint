@@ -81,9 +81,11 @@ A hidden page still does its work. Its reminders and alerts still come, and it o
 
 ### Chess
 
-Tap a piece and then a square, or drag the piece. Glint thinks about its answer, the star lands on the square it moved to, and its face shows how it feels about the game. **New game** lets you choose one of five levels and your colour, and the arrow beside it takes your last move back. The game is saved in your browser, goes on after a reload and [follows you to your other devices](#your-devices).
+Tap a piece and then a square, or drag the piece. Glint thinks about its answer, the star lands on the square it moved to, and its face shows how it feels about the game. **New game** lets you choose your colour and one of five levels, or **Match me**, which plays a little better every time you win and a little worse every time you lose. The arrow beside it takes your last move back. The game is saved in your browser, goes on after a reload and [follows you to your other devices](#your-devices).
 
-Tap Glint for a hint, and the star hops between a good move's piece and its square. When the game is over, tap Glint to see the move that decided it and what would have been better, and once more to go back to the end. **New game** also shows how many games you have won and lost on each level, and turns the board's sounds on and off. The board is silent while Glint listens to you.
+Tap Glint for a hint, and the star hops between a good move's piece and its square. When the game is over, tap Glint to look back: every tap takes you to your next big mistake, with an arrow for the better move, and at last back to the end. If you won, you also see Glint's worst one. Swipe the board to go one move back or forward, or drag the line under it, which shows who was ahead all through the game. **New game** also shows how many games you have won and lost on each level, and turns the board's sounds on and off. The board is silent while Glint listens to you.
+
+On every level but the highest, Glint overlooks things as a person would: a piece it could take, or an answer that spoils its plan. The lower the level, the more it misses.
 
 Glint plays by itself on your device, without a chess service or an account, so it also works offline once the page has loaded. The rules and its way of thinking are in `chess.js`, which runs in a worker (`thinker.js`), and the board is in `game.js`. `sound.js` makes the sounds. In a conversation you can ask how the game is going, but moves are made by touch only.
 
