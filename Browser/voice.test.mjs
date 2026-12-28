@@ -38,7 +38,7 @@ function glint(more = {}) {
       ...Object.fromEntries(['tick', 'remove', 'postpone', 'change'].map(name => [name, (...args) => changed.push([name, ...args.slice(1)])])),
     },
     planner: { show: event => changed.push(['show', event]), close: () => changed.push(['close']) },
-    leave: () => true, game: { tell: () => ({ level: 'Easy', turn: 'the person' }) },
+    leave: () => true, game: { tell: () => ({ level: 'Easy', turn: 'the person' }) }, capshots: { tell: () => ({ person_wins_in_a_row: 2 }) },
     camera: async open => { changed.push(['camera', open]); return ''; },
     ...more,
   });

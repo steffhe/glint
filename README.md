@@ -15,9 +15,9 @@ Glint is inspired by the drones in [Capshots](https://github.com/steffhe/Capshot
 - **Help you code:** your [builds and pull requests](#your-github), and your [Claude, Codex and Copilot sessions](#ai-coding-sessions)
 - **[Speak up](#glint-speaks-up)** when a meeting starts soon, it is time to leave, a build fails or a coding session needs you
 - **Be an app on your phone,** with [notifications when it is closed](#glint-as-an-app)
-- **Keep you company** with [Spotify](#spotify), [YouTube](#youtube-search), a [keypad](#keys) and a game of [chess](#chess)
+- **Keep you company** with [Spotify](#spotify), [YouTube](#youtube-search), a [keypad](#keys) and a game of [chess](#chess) or [Capshots](#capshots)
 
-The face, clock, timer, keypad, chess, reminders, notes, weather and departures work right away. Talking, calendars, GitHub, coding sessions and sharing between devices need [a small Cloudflare Worker of your own](#real-conversation), which is free. Without it, thinking and speaking are only shown on the face. What leaves your device is described under each feature.
+The face, clock, timer, keypad, chess, Capshots, reminders, notes, weather and departures work right away. Talking, calendars, GitHub, coding sessions and sharing between devices need [a small Cloudflare Worker of your own](#real-conversation), which is free. Without it, thinking and speaking are only shown on the face. What leaves your device is described under each feature.
 
 ## Browser controls
 
@@ -60,7 +60,7 @@ With the motion off, it simply stands where it belongs.
 
 ### Widgets
 
-Swipe left or right on the face to go around a clock, Today, reminders and notes, music, YouTube, keys, GitHub, Glint's memory, and chess. The dots below it, where the star shows the open page, and the arrow keys do the same. Choosing an expression or starting **Talk** brings the face back.
+Swipe left or right on the face to go around a clock, Today, reminders and notes, music, YouTube, keys, GitHub, Glint's memory, chess, and Capshots. The dots below it, where the star shows the open page, and the arrow keys do the same. Choosing an expression or starting **Talk** brings the face back.
 
 - **Clock** follows your device's time zone and language, and always shows 24-hour time. Swipe up for a calendar with today marked, and use its arrows to see other months. Below it are [your own events](#your-calendars). Tap a day to list what comes from then on, and press + to [add an event](#new-events).
 - **Timer** is above the clock. Swipe down, set the minutes and tap the drop to start or pause it. It empties as time runs out, and then Glint looks surprised and rings. Keep the page open, because a phone may not ring from a closed page or with the screen off.
@@ -71,7 +71,8 @@ Swipe left or right on the face to go around a clock, Today, reminders and notes
 - **Keys** is a [keypad](#keys) with nine keys on each layout. Swipe up for the next layout.
 - **GitHub** shows [your contributions](#your-github). Swipe up for the latest builds and for open pull requests, and tap one to open it.
 - **Memory** shows [what Glint remembers](#memory) about you. Swipe up for your earlier conversations. Tap a long note to read all of it, and tap its cross twice to delete it. The last page deletes everything.
-- **Chess** is last to begin with, so it is also one swipe right from the face. Glint sits by the board and is your [opponent](#chess).
+- **Chess** has Glint by the board as your [opponent](#chess).
+- **Capshots** is a [quick shooting game](#capshots) against Glint. It is last to begin with, so it is also one swipe right from the face.
 
 ### Your pages
 
@@ -86,6 +87,12 @@ Tap a piece and then a square, or drag the piece. Glint thinks about its answer,
 Tap Glint for a hint, and the star hops between a good move's piece and its square. When the game is over, tap Glint to see the move that decided it and what would have been better, and once more to go back to the end. **New game** also shows how many games you have won and lost on each level, and turns the board's sounds on and off. The board is silent while Glint listens to you.
 
 Glint plays by itself on your device, without a chess service or an account, so it also works offline once the page has loaded. The rules and its way of thinking are in `chess.js`, which runs in a worker (`thinker.js`), and the board is in `game.js`. `sound.js` makes the sounds. In a conversation you can ask how the game is going, but moves are made by touch only.
+
+### Capshots
+
+You and Glint run around the edge of a round platform. A tap anywhere on it, Space or Enter does the only thing there is to do: you shoot straight across and turn around. The ring shows where your shot lands, so shoot before Glint gets there, and turn before its shots reach you. The dot in front of you is your next shot, and while it grows back you only turn. The first to three hits wins, and the last one plays in slow motion.
+
+Glint gets quicker for every round you win in a row, and starts over when you lose. The round pauses when you leave the page. Your streak and your best one are saved in your browser. The rules and Glint's way of playing are in `arena.js`, and `capshots.js` draws the game. It is a small cousin of Capshots, a 3D arena shooter.
 
 ### Keys
 

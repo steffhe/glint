@@ -1,4 +1,4 @@
-// The sounds of the chessboard, and the one that says Glint heard its name: drops of water, made on the spot instead of loaded.
+// The sounds of the chessboard and of Capshots, and the one that says Glint heard its name: drops of water, made on the spot instead of loaded.
 let context;
 
 // A tone that glides from one pitch to another while it dies out.
@@ -39,7 +39,20 @@ const sounds = {
     drop(300, 60, .5, { delay: landing, loud: .55 });
     tune([659, 587, 494, 392], .17);
   },
-  draw: () => tune([523, 494, 523], .16)
+  draw: () => tune([523, 494, 523], .16),
+  shot: () => drop(760, 210, .14, { loud: .22 }),
+  shotBack: () => drop(420, 130, .16, { loud: .2 }),
+  turn: () => drop(240, 330, .07, { loud: .1 }),
+  bump: () => drop(180, 120, .1, { loud: .25 }),
+  clash: () => drop(1100, 1500, .16, { loud: .14, type: 'triangle' }),
+  hit: () => {
+    drop(340, 70, .3, { loud: .45 });
+    drop(500, 1000, .2, { delay: .07, loud: .2 });
+  },
+  hurt: () => {
+    drop(300, 50, .4, { loud: .45 });
+    drop(420, 220, .26, { delay: .08, loud: .18 });
+  }
 };
 
 export function sound(name) {
