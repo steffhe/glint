@@ -1,5 +1,5 @@
 // Watches what Glint would tell you about if it were open, and sends it to the devices that want to know:
-// reminders, meetings, when to leave, failed builds and AI coding sessions that need you. It lives in the
+// reminders, timers, meetings, when to leave, failed builds and AI coding sessions that need you. It lives in the
 // Shared Durable Object and sleeps until something is due. What it looks up elsewhere is only looked up
 // for as long as a device wants it. Browser/wwwroot/push.js and sw.js are the other half.
 import { Events } from '../Browser/wwwroot/events.js';
@@ -15,7 +15,7 @@ const mostDevices = 10;
 // The same as in Browser/wwwroot/alerts.js.
 const before = 10 * minute, pack = 5 * minute, patience = 8 * second;
 const looks = { calendars: 10 * minute, builds: 5 * minute };
-const kinds = ['reminder', 'meeting', 'leave', 'build', 'agent'];
+const kinds = ['reminder', 'timer', 'meeting', 'leave', 'build', 'agent'];
 
 const brief = value => typeof value === 'string' ? value.slice(0, 200) : '';
 
@@ -26,11 +26,22 @@ function departure(going) {
   return { id, at, walk, stop: { id: stop.id }, trains: trains === true, line: brief(line), ...isLine(lineId) && { lineId }, to: brief(to), cancelled: cancelled === true };
 }
 
+// The timer that runs on a device, and what it is for.
+function countdown(timer) {
+  const { end, use } = timer ?? {};
+  return Number.isFinite(end) && end - Date.now() < 12 * hour ? { end, use: ['focus', 'break'].includes(use) ? use : 'timer' } : null;
+}
+
 // What a notification says, with times as the clock shows them where the device is.
-function words({ kind, text, at, leave }, timeZone) {
+function words({ kind, text, at, leave, use }, timeZone) {
   const time = value => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone }).format(value);
   return {
     reminder: () => ({ title: text, body: `Reminder · ${time(at)}` }),
+    timer: () => ({
+      timer: { title: 'Time’s up!', body: `Your timer ended at ${time(at)}` },
+      focus: { title: 'Well done! Time for a break', body: `Your Focus ended at ${time(at)}` },
+      break: { title: 'The break is over', body: `It ended at ${time(at)}` }
+    })[use],
     meeting: () => ({ title: text, body: `Starts at ${time(at)}` }),
     soon: () => ({ title: `Leave at ${time(leave)}`, body: `${text}, ${time(at)}` }),
     leave: () => ({ title: 'Leave now', body: `${text}, ${time(at)}` }),
@@ -92,7 +103,7 @@ export class Notifier {
   }
 
   // Adds a device, changes what it wants, or removes it. Every answer has the key a device needs first.
-  async device({ subscription, timeZone, kinds: wanted = kinds, going, remove }) {
+  async device({ subscription, timeZone, kinds: wanted = kinds, going, timer, remove }) {
     const { open } = await this.#keys(), added = subscription && address({ subscription, timeZone });
     if (subscription && !added) return { problem: 'subscription' };
     if (!added && !remove) return { key: open };
@@ -104,7 +115,7 @@ export class Notifier {
       if (!added) return state.outbox = state.outbox.filter(each => each.endpoint !== endpoint);
       const same = chosen && known.going?.id === chosen.id && known.going.walk === chosen.walk;
       state.devices.push({
-        ...known, ...added, kinds: kinds.filter(kind => Array.isArray(wanted) && wanted.includes(kind)),
+        ...known, ...added, kinds: kinds.filter(kind => Array.isArray(wanted) && wanted.includes(kind)), timer: countdown(timer),
         going: chosen && { ...chosen, look: same ? known.going.look : 0, told: same ? known.going.told : [] }
       });
       state.devices = state.devices.slice(-mostDevices);
@@ -137,6 +148,7 @@ export class Notifier {
           times.push(due ? now : next ?? Infinity);
         }
       }
+      for (const { timer, kinds } of devices) if (timer && kinds.includes('timer')) times.push(timer.end);
       if (wanted('meeting') && (this.env.GOOGLE_CALENDAR || this.env.OUTLOOK_CALENDAR)) {
         const { at, meetings, told } = await this.storage.get('calendars') ?? { at: now, meetings: [], told: [] };
         times.push(at, ...meetings.filter(({ start }) => !told.includes(start)).map(({ start }) => start - before));
@@ -161,7 +173,7 @@ export class Notifier {
     const wanted = kind => devices.some(each => each.kinds.includes(kind)) && (kind !== 'build' || this.env.GITHUB_TOKEN);
     // Side by side, so that a reminder never waits for a slow calendar.
     const work = {
-      outbox: () => {}, reminder: () => this.#remind(now), leave: () => this.#leave(now),
+      outbox: () => {}, reminder: () => this.#remind(now), timer: () => this.#ring(now), leave: () => this.#leave(now),
       meeting: () => this.#meet(now), build: () => this.#build(now), agent: () => this.#ask(now)
     };
     await Promise.all(Object.entries(work).map(async ([kind, look]) => {
@@ -226,6 +238,18 @@ export class Notifier {
         }
       }
       await this.storage.put('push', state);
+    });
+  }
+
+  // Each device has a timer of its own. An hour later there is no point.
+  #ring(now) {
+    return this.#update(state => {
+      for (const each of state.devices) {
+        const { timer } = each;
+        if (!timer || timer.end > now || !each.kinds.includes('timer')) continue;
+        each.timer = null;
+        this.#post(state, each, { id: 'timer', kind: 'timer', use: timer.use, at: timer.end }, timer.end + hour);
+      }
     });
   }
 

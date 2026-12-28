@@ -28,6 +28,7 @@ jobs:
           mkdir -p site/glint
           cp -R Browser/bin/Release/net10.0-browser/publish/wwwroot/. site/glint/
           test -s site/glint/index.html
+          node Browser/list-files.mjs site/glint
       - uses: actions/upload-artifact@v6
         with:
           name: site

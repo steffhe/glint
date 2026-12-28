@@ -3,7 +3,7 @@ namespace Glint;
 internal enum Mood { Classic, Listening, Thinking, Speaking, Happy, Sleeping, Surprised }
 
 // How Glint feels about what it is saying. The mood still decides what the face is doing.
-internal enum Feeling { None, Happy, Amused, Surprised, Loving, Sad, Curious, Content, Dizzy }
+internal enum Feeling { None, Happy, Amused, Surprised, Loving, Sad, Curious, Content, Dizzy, Sleepy }
 
 // All input times are monotonic seconds. A manual action always interrupts the demo.
 internal sealed class Companion

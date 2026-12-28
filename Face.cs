@@ -174,6 +174,7 @@ internal sealed class Face : Control
             double think = narrow * (p.Think + (lag.Think - p.Think) * late);
             double sad = p.Sad + (lag.Sad - p.Sad) * late, cheer = p.Cheer + (lag.Cheer - p.Cheer) * late;
             double doze = p.Doze + (lag.Doze - p.Doze) * late, love = p.Love + (lag.Love - p.Love) * late;
+            double droop = p.Droop + (lag.Droop - p.Droop) * late;
             double arch = Max(Max(p.Joy + (lag.Joy - p.Joy) * late, p.Bliss + (lag.Bliss - p.Bliss) * late), wink);
             double ry = (RadiusY * (open + (lagOpen - open) * late) + 32 * (p.Surprise + (lag.Surprise - p.Surprise) * late))
                 * (1 + .07 * voice) * motion.Closure;
@@ -181,6 +182,7 @@ internal sealed class Face : Control
             // Soft limits press lids into the eye and leave rounded corners.
             if (Seen(think)) y += think * Press(y + .16 * ry - .1 * side * x);
             if (Seen(sad)) y += sad * Press(y + .4 * ry - .62 * side * x);
+            if (Seen(droop)) y += droop * Press(y + .02 * ry - .1 * side * x);
             if (Seen(cheer)) y -= cheer * Press(.2 * ry + .3 * ry * c * c - y);
             var round = new Point(x, y);
             if (Seen(arch)) (x, y) = new Point(x, y) + (Band(i, 132, 41, -104) - round) * arch;
@@ -326,7 +328,7 @@ internal sealed class Face : Control
     {
         Pose p = now + (motion.Lag + now * -1) * .5;
         double gasp = Max(0, p.Surprise), think = Max(0, p.Think);
-        double speak = Max(0, p.Speak), doze = Max(0, p.Doze), listen = Max(0, p.Listen);
+        double speak = Max(0, p.Speak), doze = Max(0, p.Doze), listen = Max(0, p.Listen), yawn = Max(0, p.Yawn);
         double joy = Max(0, p.Joy) * (1 - .8 * Min(1, speak));
         gasp *= 1 - .8 * Min(1, speak);
         double open = Reduced ? .5 : buddy.Speech ?? Syllable(t), breath = 1 + .22 * Sin(t * 1.7);
@@ -336,8 +338,8 @@ internal sealed class Face : Control
         double talkX = 88 - 34 * open + 9 * Sin(5.3 * t) + (26 + 14 * open) * grin + 8 * laugh;
         double talkY = 15 + (58 + 22 * laugh) * open;
         // A silent feeling keeps a small line of a mouth.
-        double daze = motion.Daze * Clamp(p.Dizzy, 0, 1), rest = Clamp(2 * Abs(smile) + 1.3 * daze, 0, 1.3) * (1 - Min(1, speak + joy + doze + think)) * (1 - Min(1, gasp));
-        double width = joy * 132 + gasp * 47 + speak * talkX + doze * 27 + think * 46 + rest * 61;
+        double daze = motion.Daze * Clamp(p.Dizzy, 0, 1), rest = Clamp(2 * Abs(smile) + 1.3 * daze, 0, 1.3) * (1 - Min(1, speak + joy + doze + think + yawn)) * (1 - Min(1, gasp));
+        double width = joy * 132 + yawn * 60 + gasp * 47 + speak * talkX + doze * 27 + think * 46 + rest * 61;
         double cx = -55 * think * motion.Turn + Drag(motion.TrailX, ReachX);
         double cy = 208 - 12 * joy - 3 * think + 6 * speak + 16 * Max(0, p.Sad) + Drag(motion.TrailY, ReachY);
         double wide = 1 + 1.4 * motion.Jelly;
@@ -348,10 +350,10 @@ internal sealed class Face : Control
         for (int i = 0; i < Samples; i++)
         {
             double c = Skin.Cosine[i], s = Skin.Sine[i];
-            double x = joy * 132 * c + gasp * 47 * c + speak * talkX * c + doze * 27 * breath * c;
+            double x = joy * 132 * c + yawn * 60 * c + gasp * 47 * c + speak * talkX * c + doze * 27 * breath * c;
             // Smiling flattens the upper lip and drops the lower one.
             double lip = s > 0 ? 1 + .22 * grin : 1 - .42 * grin;
-            double y = joy * (s > 0 ? 84 * s : 13 * s) + gasp * 58 * s
+            double y = joy * (s > 0 ? 84 * s : 13 * s) + gasp * 58 * s + yawn * 82 * s
                 + speak * talkY * lip * s + doze * 19 * breath * s;
             if (Seen(think + rest))
             {
@@ -379,6 +381,7 @@ internal sealed class Face : Control
         dc.DrawGeometry(Light, new Pen(Light, 12 * (1 - Min(1, doze)), lineJoin: PenLineJoin.Round), shape);
         double hollow = gasp * gasp * (1 - Min(1, speak));
         if (hollow > .02) dc.DrawEllipse(Glass, null, new Point(cx, cy), 27 * hollow * wide, 36 * hollow / wide);
+        if (yawn > .15) dc.DrawEllipse(Glass, null, new Point(cx, cy), 40 * yawn * yawn * wide, 60 * yawn * yawn / wide);
         // An open, happy mouth shows its tongue.
         double tongue = Clamp((low - high - 46) / 50, 0, 1) * Min(1, joy + speak * grin);
         if (tongue < .02) return;

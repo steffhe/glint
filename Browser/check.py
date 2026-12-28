@@ -46,7 +46,8 @@ class FakeGemini:
 
     def serve(self, page):
         """Another page served by this one is another device of yours."""
-        page.route(re.compile(r"/glint/(\?.*)?$"), self.page)
+        # The page itself may be fetched by its service worker, which only the context sees.
+        page.context.route(re.compile(r"/glint/(\?.*)?$"), self.page)
         page.route("https://voice.test/", self.token)
         page.route("https://voice.test/events", self.events)
         page.route("https://voice.test/event", self.event)
@@ -83,7 +84,7 @@ class FakeGemini:
         assert ask["passcode"] == "sparkle"
         if "subscription" in ask:
             assert ask["timeZone"]
-            self.kinds, self.going = ask["kinds"], ask["going"]
+            self.kinds, self.going, self.timer = ask["kinds"], ask["going"], ask["timer"]
             self.devices = [ask["subscription"]["endpoint"]]
         if "remove" in ask:
             self.devices.remove(ask["remove"])
@@ -1545,6 +1546,12 @@ def widgets(page, name, press, gemini):
         if "bok" in text:
             page.wait_for_timeout(700)
             page.screenshot(path=f"screens/{name}-note-form.png")
+            # Without room for it, the form stays open with the text, and the same tap works later.
+            page.evaluate("() => { window.room = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); }; }")
+            press("#note [value=save]")
+            assert "couldn’t save" in page.locator("#note textarea").evaluate("e => e.validationMessage")
+            expect(page.locator("#note")).to_be_visible()
+            page.evaluate("() => { Storage.prototype.setItem = window.room; }")
         press("#note [value=save]")
     slips = page.locator("#notes .slip")
     expect(slips).to_have_text([re.compile("^Gaveideer"), re.compile("^Nøkkelen")])
@@ -2844,6 +2851,30 @@ def by_itself(page, name, press, gemini):
     level(page, 1, "clock")
     page.evaluate("delete localStorage['glint-reminders']")
 
+    # A paused timer survives a reload. One that ran out while Glint was closed is told when it opens.
+    page.evaluate("localStorage['glint-timer'] = JSON.stringify({ left: 90000, length: 300000 })")
+    page.reload()
+    expect(status).to_have_text("Classic", timeout=60000)
+    expect(page.locator("#timer .drop span")).to_have_text("1:30")
+    expect(page.locator("#timer p")).to_have_text("Paused")
+    page.evaluate("localStorage['glint-timer'] = JSON.stringify({ end: Date.now() - 20 * 60000, length: 300000 })")
+    page.reload()
+    expect(page.locator("#hint")).to_have_text(re.compile(r"^Your timer ended at (\w+ )?\d\d:\d\d$"), timeout=60000)
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-timer-missed.png")
+    expect(page.locator("#timer .drop span")).to_have_text("5:00")
+    assert page.evaluate("localStorage['glint-timer']") is None
+
+    # A Focus ends in a break, and the break gives your own time back.
+    page.evaluate("() => { localStorage['glint-timer'] = JSON.stringify({ end: Date.now() - 60000, length: 1500000 }); localStorage['glint-focus'] = JSON.stringify({ before: 420000, rest: 5 }); }")
+    page.reload()
+    expect(page.locator("#hint")).to_have_text(re.compile(r"^Well done! Your break lasts until \d\d:\d\d$"), timeout=60000)
+    expect(page.locator("#timer .drop span")).to_have_text(re.compile("^3:"))
+    skip(4)
+    expect(page.locator("#hint")).to_have_text("Your break is over · Ready when you are")
+    expect(page.locator("#timer .drop span")).to_have_text("7:00")
+    page.evaluate("delete localStorage['glint-focus-rounds']")
+
     # A meeting wakes Glint, also at night.
     gemini.meeting = datetime.now(timezone.utc) + timedelta(minutes=14)
     page.reload()
@@ -2899,7 +2930,7 @@ def closed(page, name, press, gemini):
     press("#push [name=build]")
     press("#push [value=allow]")
     expect(page.locator("#hint")).to_have_text("Glint now tells you things here when it is closed")
-    assert gemini.kinds == ["reminder", "meeting", "leave", "agent"] and gemini.going is None, (gemini.kinds, gemini.going)
+    assert gemini.kinds == ["reminder", "timer", "meeting", "leave", "agent"] and gemini.going is None, (gemini.kinds, gemini.going)
     assert gemini.devices == ["https://push.test/1"]
     # The bell takes it along, and lets you choose again.
     press("#bell")
@@ -2941,9 +2972,69 @@ def closed(page, name, press, gemini):
     expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
     page.wait_for_timeout(1500)
     assert gemini.going and gemini.going["id"] == "test 1", gemini.going
+    # It hears about a timer right away, and when that is paused.
+    page.evaluate("document.querySelector('#timer .drop').click()")
+    page.wait_for_timeout(7000)
+    assert gemini.timer and gemini.timer["use"] == "timer" and 280000 < gemini.timer["end"] - time.time() * 1000 < 300000, gemini.timer
+    page.evaluate("document.querySelector('#timer .drop').click()")
+    page.wait_for_timeout(7000)
+    assert gemini.timer is None, gemini.timer
+    page.evaluate("document.querySelector('#timer button').click()")
     page.evaluate("delete localStorage['glint-going']")
     page.reload()
     expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
+
+
+def on_the_desk(page, name, press):
+    """The face stays awake with a small clock, and what comes next shows beside it now and then."""
+    desk, words = page.locator("#desk"), page.locator("#desk p")
+    page.evaluate("localStorage['glint-todo'] = JSON.stringify([{ id: 'a', text: 'Kjøpe melk og brød' }])")
+    page.reload()
+    expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
+    press("#pages [aria-current=true]")
+    page.wait_for_timeout(900)
+    press("#stand")
+    expect(desk).to_be_visible()
+    expect(desk).to_contain_text(re.compile(r"^\d\d:\d\d"))
+    expect(words).to_be_visible(timeout=10000)
+    page.wait_for_timeout(1200)
+    page.screenshot(path=f"screens/{name}-desk.png")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight + 1")
+    box, width = desk.bounding_box(), page.viewport_size["width"]
+    assert box["x"] >= -10 and box["x"] + box["width"] <= width + 10, box
+    # It comes back by itself after a restart, and you leave it like the face view.
+    page.reload()
+    expect(desk).to_be_visible(timeout=60000)
+    page.locator("#touch").hover()
+    press("#exit")
+    expect(desk).to_be_hidden()
+    expect(page.locator("header")).to_be_visible()
+    assert page.evaluate("localStorage['glint-desk'] === undefined")
+    page.evaluate("delete localStorage['glint-todo']")
+    page.reload()
+    expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
+
+
+def without_connection(browser):
+    """Glint keeps a whole copy of itself, and opens it when the site doesn't answer."""
+    page = browser.new_page()
+    page.goto(base)
+    expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
+    for _ in range(80):
+        if page.evaluate("async () => { for (const name of await caches.keys()) if (await (await caches.open(name)).match('./kept')) return true; return false; }"):
+            break
+        page.wait_for_timeout(500)
+    else:
+        raise AssertionError("No copy was kept")
+    page.context.set_offline(True)
+    page.reload()
+    expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
+    expect(page.locator("#hint")).to_contain_text("No connection")
+    page.screenshot(path="screens/offline.png")
+    page.locator('#pages [aria-label="Chess"]').click()
+    page.locator("#chess").screenshot()
+    page.context.set_offline(False)
+    page.close()
 
 
 def stale(browser):
@@ -3188,9 +3279,11 @@ with sync_playwright() as pw:
             coding(page, name, press, gemini)
             closed(page, name, press, gemini)
             by_itself(page, name, press, gemini)
+            on_the_desk(page, name, press)
             if name == "desktop":
                 two_devices(page, name, press, gemini)
                 stale(browser)
+                without_connection(browser)
             assert not errors, errors
             print(name, "passed")
         finally:

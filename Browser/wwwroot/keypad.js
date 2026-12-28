@@ -171,10 +171,10 @@ export class Keypad {
 
   // What you filled in, or null if the address is wrong.
   entered() {
-    const { kind, name, url, minutes, which, seat, list, tune } = this.form.elements, does = kind.value;
+    const { kind, name, url, minutes, rest, which, seat, list, tune } = this.form.elements, does = kind.value;
     if (does === 'focus') {
       const music = this.lists?.[tune.selectedIndex - 1];
-      return { does, minutes: minutes.valueAsNumber, ...music && { list: music } };
+      return { does, minutes: minutes.valueAsNumber, rest: rest.valueAsNumber, ...music && { list: music } };
     }
     if (does === 'build') return { does, which: which.value };
     if (does === 'agent') return { does, place: seat.selectedIndex + 1 };
@@ -218,7 +218,7 @@ export class Keypad {
   }
 
   edit(id, index) {
-    const each = this.current = this.keys[id][index], { kind, name, url, minutes, which, seat } = this.form.elements;
+    const each = this.current = this.keys[id][index], { kind, name, url, minutes, rest, which, seat } = this.form.elements;
     this.editing = [id, index];
     this.dialog.querySelector('h2').textContent = each ? 'Change key' : 'Add key';
     this.form.querySelector('[value=remove]').hidden = !each;
@@ -227,6 +227,7 @@ export class Keypad {
     url.value = each?.url ?? '';
     url.setCustomValidity('');
     minutes.value = each?.minutes ?? 25;
+    rest.value = each?.rest ?? 5;
     const repos = new Set(this.builds().map(({ repo }) => repo));
     if (each?.which && !each.which.startsWith('#')) repos.add(each.which);
     which.replaceChildren(...places.map((place, at) => new Option(place, `#${at + 1}`)), ...[...repos].map(repo => new Option(`Always ${repo}`, repo)));

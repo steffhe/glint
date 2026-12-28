@@ -14,6 +14,9 @@ import { kinds, layouts } from './keys.js';
 import { Pages } from './pages.js';
 import { Settings, connections } from './settings.js';
 import { Focus } from './focus.js';
+import { Day } from './day.js';
+import { Desk } from './desk.js';
+import { keep, listed } from './offline.js';
 import { GitHub } from './github.js';
 import { YouTube } from './youtube.js';
 import { Memory } from './memory.js';
@@ -37,7 +40,7 @@ const touch = $('touch');
 const exit = $('exit');
 const loading = $('loading');
 const preference = matchMedia('(prefers-reduced-motion: reduce)');
-let reduced = preference.matches, bare = false, api, frame, last, exitTimer, pager, clock, nightClock, calendar, timer, today, player, github, youtube, memory, notes, game, capshots, keypad, focus, actions, alerts, star, sync, agents, push, camera, ear, planner;
+let reduced = preference.matches, bare = false, api, frame, last, exitTimer, pager, clock, nightClock, calendar, timer, today, player, github, youtube, memory, notes, game, capshots, keypad, focus, actions, alerts, star, sync, agents, push, camera, ear, planner, day, desk;
 
 function options() {
   api.Options(reduced);
@@ -514,7 +517,7 @@ function showHey(on) {
   if (on) stayAwake();
   else {
     ear.close();
-    if (!night) sleepAgain();
+    sleepAgain();
   }
   attend();
 }
@@ -769,6 +772,7 @@ function animate(time) {
     update();
   }
   capshots.step(dt, reduced);
+  if (standing) $('desk').hidden = night || Boolean(talk) || resting || pager.page !== 0 || choosing() || writing();
   moveStar(dt, time);
   requestAnimationFrame(animate);
 }
@@ -801,6 +805,7 @@ const canFill = document.fullscreenEnabled;
 // Either the whole screen or only this window.
 function faceOnly(enabled, full = true) {
   if (!enabled && night) return nightOff();
+  if (!enabled && standing) standDown();
   bare = enabled;
   document.body.classList.toggle('bare', bare);
   exit.hidden = !bare;
@@ -816,9 +821,69 @@ function faceOnly(enabled, full = true) {
   update();
 }
 
+// For a screen that stands on your desk: the face fills it and stays awake, with a small clock and what comes next.
+// Late at night it turns into the night clock by itself.
+let standing = false, dozed = false;
+const standKey = 'glint-desk';
+function standUp(full = true) {
+  if (standing) return;
+  choose(false);
+  write(false);
+  standing = true;
+  dozed = false;
+  localStorage.setItem(standKey, 'on');
+  document.body.classList.add('desk');
+  pager.go(0);
+  faceOnly(true, full);
+  want();
+  desk.start();
+  stayAwake();
+}
+
+function standDown() {
+  standing = false;
+  localStorage.removeItem(standKey);
+  document.body.classList.remove('desk');
+  $('desk').hidden = true;
+  want();
+  sleepAgain();
+}
+
+function checkDesk(now) {
+  if (!standing) return;
+  desk.tick();
+  if (night) {
+    // Only what began by itself ends by itself.
+    if (dozed && !day.late(now)) nightOff();
+    return;
+  }
+  dozed = false;
+  api.Stir();
+  if (!day.late(now) || focus.busy || timer.end || occupied() || alerts.current && !alerts.current.late || performance.now() - touched < 120000) return;
+  nightOn();
+  dozed = true;
+}
+
+// What the keypad and desk mode show is kept up to date.
+let needed = new Set();
+function want(needs = needed) {
+  needed = needs;
+  needs = new Set([...needs, ...standing ? ['weather', 'events'] : []]);
+  today.glanced = needs;
+  github.glanced = needs.has('github');
+  agents.glanced = needs.has('agents');
+  calendar.wanted = needs.has('events') || pager.page === todayPage;
+  player.glanced = needs.has('music');
+  today.look();
+  github.look();
+  agents.look();
+  player.tick();
+}
+
 // Glint sleeps beside a dim clock until you tap the screen.
 let night = false, awake;
 function sleepAgain() {
+  if (night || eager || standing) return;
   awake?.release();
   awake = null;
 }
@@ -850,7 +915,7 @@ function showLeft() {
 async function stayAwake() {
   try {
     const lock = await navigator.wakeLock?.request('screen');
-    if (night || eager) {
+    if (night || eager || standing) {
       awake?.release();
       awake = lock;
     } else lock?.release();
@@ -860,25 +925,30 @@ async function stayAwake() {
 function nightOff() {
   if (!night) return;
   night = false;
-  if (!eager) sleepAgain();
+  sleepAgain();
   document.body.classList.remove('night');
   $('night').hidden = true;
-  faceOnly(false);
+  if (!standing) faceOnly(false);
   act('tap');
 }
 
-function timeUp() {
-  const focused = focus.on;
-  if (focus.music) player.hush();
-  focus.stop();
+// The page may have been closed or asleep when the time ran out.
+function timeUp(end) {
+  const { use } = focus, late = Date.now() - end, today = new Date(end).toDateString() === new Date().toDateString();
+  // Long afterwards, you may be playing something else.
+  if (focus.music && late < 5 * 60000) player.hush();
+  const rest = focus.finish(end);
   nightOff();
   if (!talk?.voice) {
     act('Surprised');
     setTimeout(() => { if ($('status').textContent === 'Surprised') act('tap'); }, 3500);
   }
-  say(focused ? 'Well done! Time for a break' : 'Time’s up!');
+  const when = `${today ? '' : `${new Date(end).toLocaleDateString(undefined, { weekday: 'short' })} `}${hour.format(end)}`;
+  if (use === 'focus') say(rest ? `Well done! Your break lasts until ${hour.format(timer.end)}` : late < 60000 ? 'Well done!' : `Well done! Your Focus ended at ${when}`);
+  else if (use === 'break') say(late < 60000 ? 'Your break is over · Ready when you are' : `Your break ended at ${when}`);
+  else say(late < 60000 ? 'Time’s up!' : `Your timer ended at ${when}`);
   noted = true;
-  celebrate(pager.page === 0 ? () => ({ ...onFace(0, -330), size: 18 }) : null);
+  if (use !== 'break') celebrate(pager.page === 0 ? () => ({ ...onFace(0, -330), size: 18 }) : null);
 }
 
 const clockPage = 1, todayPage = 2, pad = 3, music = 4, video = 5, keys = 6, code = 7, mind = 8, table = 9, arena = 10;
@@ -1037,10 +1107,45 @@ function alertUp(alert) {
   }
 }
 
+// Glint notices when you come, when it is late and when your to-dos are done.
+let waking = 0, proud = 0;
+function meet() {
+  const how = day.greet();
+  if (!how || document.hidden || pager.page !== 0 || night || talk || resting || youtube.playing || alerts.current || document.querySelector('dialog[open]')) return;
+  // Your own tap goes first.
+  setTimeout(() => {
+    const at = touched, free = () => touched === at && pager.page === 0 && !night && !talk && !resting && !alerts.current;
+    if (!free()) return;
+    if (how === 'morning') {
+      api.Select('Classic');
+      waking = Date.now() + 4000;
+      api.Feel('Sleepy');
+    } else act('Surprised');
+    say(how === 'morning' ? voiceServer ? 'Good morning! Say it back, and I tell you about your day' : 'Good morning!' : 'Good to see you again!');
+    noted = true;
+    setTimeout(() => { if (free() && $('status').textContent === (how === 'morning' ? 'Classic' : 'Surprised')) act('tap'); }, how === 'morning' ? 4600 : 1100);
+  }, 700);
+}
+
+function checkDay(now) {
+  if (night || talk || resting || pager.page !== 0) return;
+  if (proud > now) {
+    proud = 0;
+    act('tap');
+    celebrate(() => ({ ...onFace(0, -330), size: 18 }));
+  }
+  // A tired Glint soon falls asleep by itself.
+  const idle = performance.now() - touched > 15000 && !occupied() && !reaction && !alerts.current;
+  if ($('status').textContent === 'Classic' && (now < waking || day.late(now) && idle)) api.Feel('Sleepy');
+}
+
 function checkAlerts() {
+  const now = Date.now();
   attend();
   focus.check();
-  push.follow(today.going);
+  checkDesk(now);
+  checkDay(now);
+  push.follow(today.going, timer.end && { end: timer.end, use: focus.use });
   checkBuilds();
   // You may have ticked it off on another device already.
   if (alertsOn() && sync.settled) alerts.check();
@@ -1090,7 +1195,8 @@ function openAbout(kind) {
   if (kind === 'meeting') {
     calendar.today();
     open('clock', 3);
-  } else if (kind === 'build') open('github', 1);
+  } else if (kind === 'timer') open('clock', 0);
+  else if (kind === 'build') open('github', 1);
   else if (kind === 'agent') open('shortcuts', layouts.findIndex(({ id }) => id === 'coding'));
   else if (kind === 'reminder') open('notes', 0);
   else {
@@ -1103,7 +1209,10 @@ function connect() {
   flow();
   clock = new Clock($('time'));
   nightClock = new Clock($('night'));
-  timer = new Timer($('timer'), { onDone: timeUp });
+  timer = new Timer($('timer'), {
+    onDone: timeUp,
+    told: () => alertsOn() && push.chosen === 'on' && push.kinds.includes('timer')
+  });
   let saving = false;  // A new event is open in your real calendar.
   planner = new Planner($('plan'), {
     server: voiceServer,
@@ -1145,10 +1254,18 @@ function connect() {
     },
     enabled: () => pager?.page === todayPage,
     // It flies to the tick, if you can see it.
-    onDone: todo => celebrate(() => {
-      const box = pager.page === todayPage && !today.panel.inert && todo.button?.querySelector('i').getBoundingClientRect();
-      return box?.width ? { ...centre(box), size: 15 } : null;
-    })
+    onDone: todo => {
+      if (!today.open.length && day.finish()) {
+        if (!talk?.voice) say('That was everything. Well done!');
+        noted = true;
+        // It is still proud when you get back to the face.
+        proud = Date.now() + 10 * 60000;
+      }
+      celebrate(() => {
+        const box = pager.page === todayPage && !today.panel.inert && todo.button?.querySelector('i').getBoundingClientRect();
+        return box?.width ? { ...centre(box), size: 15 } : null;
+      });
+    }
   });
   youtube = new YouTube($('youtube'), {
     dialog: $('video'), connectDialog: $('connect-youtube'), moreDialog: $('more-video'), channelDialog: $('follow'), tv: $('tv')
@@ -1222,6 +1339,19 @@ function connect() {
     }
   });
   focus = new Focus(timer);
+  day = new Day();
+  desk = new Desk($('desk'), {
+    read: () => {
+      const { event } = calendar.next(), [reminder] = notes.open, now = Date.now();
+      return {
+        timer: timer.end && [timer.text.textContent, { focus: 'Focus', break: 'Break', timer: 'Timer' }[focus.use]],
+        going: today.going, event: event && { when: today.when(event), title: event.title },
+        // Later ones can wait, and those that are due have an alert.
+        reminder: reminder && reminder.at - now < 12 * 3600000 && notes.when(reminder) && { when: notes.when(reminder), text: reminder.text },
+        todos: today.open, weather: today.sum
+      };
+    }
+  });
   agents = new Agents($('connect-agents'), { server: voiceServer, onNote: note, onChange: checkSessions });
   let glance;
   game = new Game($('chess'), {
@@ -1307,19 +1437,9 @@ function connect() {
     enabled: () => pager?.page === keys,
     builds: () => github.data?.builds ?? [], playlists: () => player.lists(),
     // Only what you can see is kept up to date.
-    onNeeds: needs => {
-      today.glanced = needs;
-      github.glanced = needs.has('github');
-      agents.glanced = needs.has('agents');
-      calendar.wanted = needs.has('events') || pager.page === todayPage;
-      player.glanced = needs.has('music');
-      today.look();
-      github.look();
-      agents.look();
-      player.tick();
-    },
+    onNeeds: want,
     kinds: kinds({
-      timer, focus, today, calendar, github, agents, open, player, night: nightOn, talk: voiceServer && toggleTalk, remind: () => notes.ask(),
+      timer, focus, today, calendar, github, agents, open, player, night: nightOn, desk: () => standUp(), talk: voiceServer && toggleTalk, remind: () => notes.ask(),
       alerts: { on: alertsOn, toggle: () => $('bell').click() }, visit: url => window.open(url, '_blank', 'noopener'),
       tell: message => { say(message); noted = true; }
     })
@@ -1392,7 +1512,11 @@ function connect() {
     after: () => calendar.events.asked = github.askAt = 0
   });
   $('settings').querySelector('[data-voice]').hidden = !voiceServer;
-  for (const kind of ['pointerdown', 'keydown']) document.addEventListener(kind, () => touched = performance.now(), true);
+  for (const kind of ['pointerdown', 'keydown']) document.addEventListener(kind, () => {
+    touched = performance.now();
+    meet();
+  }, true);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) meet(); });
   sync = new Sync({
     server: voiceServer, prefer: livelier,
     onChange: kinds => {
@@ -1493,13 +1617,14 @@ function connect() {
   // A written conversation goes on in a hidden tab, but the page may be closed from there.
   document.addEventListener('visibilitychange', () => { if (document.hidden) memory.save(); });
   // The browser lets the screen sleep again when you leave the tab.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && (night || eager)) stayAwake(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && (night || eager || standing)) stayAwake(); });
   document.addEventListener('visibilitychange', attend);
   document.addEventListener('pointerup', () => ear.wake());
   $('full').hidden = !canFill;
   $('full').onclick = () => faceOnly(true);
   $('window').onclick = () => faceOnly(true, false);
   $('dim').onclick = nightOn;
+  $('stand').onclick = () => standUp();
   exit.onclick = () => faceOnly(false);
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement && bare) faceOnly(false);
@@ -1584,6 +1709,7 @@ function connect() {
     else if (key === 'f') faceOnly(!bare || canFill && !document.fullscreenElement);
     else if (key === 'w') faceOnly(!bare, false);
     else if (key === 'n') nightOn();
+    else if (key === 'k') standUp();
     else if (key === 'b') $('bell').click();
     else if (key === 'escape') choosing() ? choose(false) : !notice.hidden && !folding ? alerts.dismiss() : seeing() ? look(false) : youtube.playing ? youtube.close() : writing() ? write(false) : bare ? faceOnly(false) : act('Classic');
     else return;
@@ -1597,6 +1723,22 @@ function connect() {
   star.put({ ...centre(loading.querySelector('svg').getBoundingClientRect()), size: 20 });
   loading.hidden = true;
   requestAnimationFrame(animate);
+  if (localStorage.getItem(standKey) === 'on') standUp(false);
+  meet();
+  stock();
+}
+
+// Keeps a copy that opens without a connection, once everything else is done.
+async function stock() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    await navigator.serviceWorker.register('./sw.js');
+    const list = await listed();
+    if (!list) {
+      say('No connection · What needs one waits until it is back');
+      noted = true;
+    } else if (list.files && !navigator.connection?.saveData) setTimeout(() => keep(list).catch(error => console.info('No copy yet', error.message)), 8000);
+  } catch (error) { console.info('No copy', error.message); }
 }
 
 if (window.wake) wake.began = true;

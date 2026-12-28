@@ -57,6 +57,7 @@ const read = (key, valid) => {
     return Array.isArray(saved) ? saved.filter(valid) : [];
   } catch { return []; }
 };
+const unsaved = 'This browser couldn’t save that. Its storage may be full.';
 const goesOff = ({ at, again }) => again ?? at;
 
 // Reminders that go off at a time, with notes to keep below. Both are saved in this browser, and sync.js shares them.
@@ -69,14 +70,17 @@ export class Notes {
     for (const name of ['time', 'date', 'repeat']) reminderDialog.querySelector(`[name=${name}]`).oninput = () => time.setCustomValidity('');
     reminderDialog.querySelector('form').onsubmit = e => {
       const value = e.submitter?.value, { edited } = this;
-      if (value === 'remove') this.remove(edited);
+      if (value === 'remove') this.warn(this.remove(edited));
       else if (value !== 'cancel' && !this.submit()) e.preventDefault();
     };
     noteDialog.querySelector('form').onsubmit = e => {
-      const value = e.submitter?.value, text = noteDialog.querySelector('textarea').value, { edited } = this;
-      if (value === 'remove') this.erase(edited);
-      else if (value !== 'cancel' && text.trim()) edited ? this.rewrite(edited, text) : this.warn(this.write(text));
+      const value = e.submitter?.value, field = noteDialog.querySelector('textarea'), text = field.value, { edited } = this;
+      if (value === 'remove') this.warn(this.erase(edited));
+      else if (value !== 'cancel' && text.trim() && !this.accept(field, edited ? this.rewrite(edited, text) : this.write(text))) e.preventDefault();
     };
+    // You may try again without changing the text.
+    for (const [dialog, field] of [[reminderDialog, '[name=text]'], [noteDialog, 'textarea']])
+      dialog.querySelector('form').onclick = () => dialog.querySelector(field).setCustomValidity('');
     this.pager = new Pager(stage, { axis: 'y', size: () => root.clientHeight, enabled, pages: [make('div')], dots: [make('i')] });
     this.draw();
     // Another tab may have changed them.
@@ -88,6 +92,14 @@ export class Notes {
   }
 
   warn({ problem }) { if (problem) this.onNote(problem); }
+
+  // What went wrong is told in the form, which stays open so that your text isn't lost.
+  accept(field, { problem }) {
+    if (!problem) return true;
+    field.setCustomValidity(problem);
+    field.reportValidity();
+    return false;
+  }
 
   // They were changed in another tab or on another device.
   refresh() {
@@ -151,7 +163,8 @@ export class Notes {
     if (this.open.length >= most) return { problem: `There is only room for ${most} reminders.` };
     const reminder = { id: crypto.randomUUID(), text, at, ...Object.hasOwn(repeats, repeat ?? '') && { repeat } };
     this.reminders.push(reminder);
-    this.save();
+    const { problem } = this.save();
+    if (problem) return { problem };
     this.onSet(reminder);
     return { reminder };
   }
@@ -160,42 +173,47 @@ export class Notes {
   postpone(reminder, at) {
     if (reminder.repeat) reminder.again = at;
     else reminder.at = at;
-    this.save();
-    this.onSet(reminder);
+    const saved = this.save();
+    if (!saved.problem) this.onSet(reminder);
+    return saved;
   }
 
   change(reminder, { text = reminder.text, at, repeat }) {
     Object.assign(reminder, { text, at, repeat: repeat || undefined, again: undefined });
     // It may have been deleted on another device in the meantime.
     if (!this.reminders.includes(reminder)) this.reminders.push(reminder);
-    this.save();
-    this.onSet(reminder);
+    const saved = this.save();
+    if (!saved.problem) this.onSet(reminder);
+    return saved;
   }
 
   remove(reminder) {
     this.reminders = this.reminders.filter(each => each !== reminder);
-    this.save();
+    return this.save();
   }
 
   // One that repeats comes back next time. Others stay a few seconds, in case you hit the wrong one.
   tick(reminder) {
     if (reminder.repeat) {
-      this.onDone(reminder);
       const now = Date.now();
       do reminder.at = following(reminder.at, reminder.repeat); while (reminder.at <= now);
       delete reminder.again;
-      this.save();
-      return;
+    } else reminder.done = !reminder.done;
+    const saved = this.store();
+    if (saved.problem || reminder.repeat) {
+      // The star flies to the tick, so before that is drawn anew.
+      if (!saved.problem) this.onDone(reminder);
+      this.draw();
+      return saved;
     }
-    reminder.done = !reminder.done;
     if (reminder.done) this.onDone(reminder);
     reminder.button?.setAttribute('aria-pressed', String(reminder.done));
-    this.store();
     clearTimeout(this.clearing);
     this.clearing = setTimeout(() => {
       this.reminders = this.open;
       this.save();
     }, 3000);
+    return saved;
   }
 
   // A repeating one that nobody ticked off gives way to the next.
@@ -220,29 +238,36 @@ export class Notes {
     if (!text) return { problem: 'The note is empty.' };
     if (this.notes.length >= most) return { problem: `There is only room for ${most} notes.` };
     this.notes.unshift({ id: crypto.randomUUID(), text });
-    this.save();
-    return {};
+    return this.save();
   }
 
   rewrite(note, text) {
     note.text = text.trim().slice(0, longest.note);
     if (!this.notes.includes(note)) this.notes.unshift(note);
-    this.save();
+    return this.save();
   }
 
   erase(note) {
     this.notes = this.notes.filter(each => each !== note);
-    this.save();
+    return this.save();
   }
 
+  // If it can't be saved, everything goes back to what was saved last, so you never see something that is gone after a reload.
   store() {
-    localStorage.setItem(reminderKey, JSON.stringify(this.open.map(({ id, text, at, again, repeat }) => ({ id, text, at, again, repeat }))));
-    localStorage.setItem(noteKey, JSON.stringify(this.notes));
+    try {
+      localStorage.setItem(reminderKey, JSON.stringify(this.open.map(({ id, text, at, again, repeat }) => ({ id, text, at, again, repeat }))));
+      localStorage.setItem(noteKey, JSON.stringify(this.notes));
+      return {};
+    } catch {
+      this.load();
+      return { problem: unsaved };
+    }
   }
 
   save() {
-    this.store();
+    const saved = this.store();
     this.draw();
+    return saved;
   }
 
   // Empty when it is time.
@@ -291,7 +316,7 @@ export class Notes {
     tick.append(make('i'));
     tick.setAttribute('aria-label', `Done: ${reminder.text}`);
     tick.setAttribute('aria-pressed', String(Boolean(reminder.done)));
-    tick.onclick = () => this.tick(reminder);
+    tick.onclick = () => this.warn(this.tick(reminder));
     text.append(make('span', '', reminder.text));
     text.title = reminder.text;
     text.onclick = () => this.ask(reminder);
@@ -300,7 +325,7 @@ export class Notes {
     if (late) {
       const later = make('button', 'later', '+10 min');
       later.setAttribute('aria-label', `Again in ten minutes: ${reminder.text}`);
-      later.onclick = () => this.postpone(reminder, Date.now() + 10 * minute);
+      later.onclick = () => this.warn(this.postpone(reminder, Date.now() + 10 * minute));
       row.append(later);
     } else row.append(make('small', '', when));
     return row;
@@ -320,6 +345,7 @@ export class Notes {
     this.edited = reminder;
     reminderDialog.querySelector('h2').textContent = reminder ? 'Change reminder' : 'Add reminder';
     field('text').value = reminder?.text ?? '';
+    field('text').setCustomValidity('');
     field('date').value = isoDay(at);
     field('date').min = isoDay(new Date());
     field('time').value = `${two(at.getHours())}:${two(at.getMinutes())}`;
@@ -337,9 +363,7 @@ export class Notes {
       field('time').reportValidity();
       return false;
     }
-    if (this.edited) this.change(this.edited, { text, at, repeat });
-    else this.warn(this.add(text, at, repeat));
-    return true;
+    return this.accept(field('text'), this.edited ? this.change(this.edited, { text, at, repeat }) : this.add(text, at, repeat));
   }
 
   pen(note) {
@@ -347,6 +371,7 @@ export class Notes {
     this.edited = note;
     noteDialog.querySelector('h2').textContent = note ? 'Your note' : 'Add note';
     noteDialog.querySelector('textarea').value = note?.text ?? '';
+    noteDialog.querySelector('textarea').setCustomValidity('');
     noteDialog.querySelector('[value=remove]').hidden = !note;
     noteDialog.showModal();
   }

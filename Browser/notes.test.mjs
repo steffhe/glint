@@ -40,3 +40,40 @@ test('a day has its own reminders, and those that repeat', () => {
   const day = Notes.prototype.between.call({ open, tell: ({ text, at }) => [text, new Date(at).getHours()] }, at(11, 24), at(11, 25));
   assert.deepEqual(day, [['put off', 7], ['daily', 8], ['late', 18]]);
 });
+
+// The list without its page.
+function pad(t, saved = {}) {
+  const kept = new Map(Object.entries(saved).map(([name, value]) => [name, JSON.stringify(value)])), storage = { full: false };
+  globalThis.localStorage = {
+    getItem: name => kept.get(name) ?? null,
+    setItem: (name, value) => { if (storage.full) throw new Error('QuotaExceededError'); kept.set(name, value); }
+  };
+  t.after(() => { delete globalThis.localStorage; });
+  const set = [], done = [];
+  const notes = Object.assign(Object.create(Notes.prototype), { draw() {}, onSet: each => set.push(each.text), onDone: each => done.push(each.text) });
+  notes.load();
+  return { notes, storage, set, done };
+}
+
+test('what can not be saved is said, and nothing seems saved', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const soon = Date.now() + 3600000;
+  const { notes, storage, set, done } = pad(t, {
+    'glint-reminders': [{ id: 'a', text: 'Ringe mamma', at: soon }, { id: 'b', text: 'Vanne', at: soon, repeat: 'daily' }], 'glint-notes': [{ id: 'c', text: 'Under matta' }]
+  });
+  const [call, water] = notes.reminders, [slip] = notes.notes, before = JSON.stringify([notes.reminders, notes.notes]);
+  storage.full = true;
+  for (const attempt of [() => notes.add('Ny', soon), () => notes.change(call, { text: 'Annet', at: soon + 1 }), () => notes.postpone(water, soon + 1), () => notes.tick(call),
+    () => notes.tick(water), () => notes.write('Ny'), () => notes.rewrite(slip, 'Annet'), () => notes.remove(call), () => notes.erase(slip)]) {
+    assert.match(attempt().problem, /couldn’t save/, String(attempt));
+    assert.equal(JSON.stringify([notes.reminders, notes.notes]), before, String(attempt));
+  }
+  assert.deepEqual([set, done], [[], []]);
+  // With room again, the same try works.
+  storage.full = false;
+  assert.deepEqual(notes.rewrite(notes.notes[0], 'Annet'), {});
+  assert.deepEqual(notes.tick(notes.reminders.find(({ id }) => id === 'a')), {});
+  assert.deepEqual(done, ['Ringe mamma']);
+  notes.load();
+  assert.equal(notes.notes[0].text, 'Annet');
+});

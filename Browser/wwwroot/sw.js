@@ -1,4 +1,5 @@
-// Shows notifications when Glint is closed. It keeps no copy of the page, so Glint is always the latest version.
+// Shows notifications when Glint is closed, and opens the copy that offline.js keeps when there is no connection.
+// With a connection, everything comes from the site, so Glint is always the latest version.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
@@ -21,4 +22,44 @@ self.addEventListener('notificationclick', event => {
     page.postMessage({ about: kind });
     return page.focus();
   })());
+});
+
+// The pages that were opened from the copy. All their files come from there too, so old and new never meet.
+const offline = new Set();
+const patience = 5000;
+
+async function kept() {
+  for (const name of await caches.keys()) {
+    const copy = name.startsWith('glint-') && await caches.open(name);
+    if (copy && await copy.match('./kept')) return copy;
+  }
+  return null;
+}
+
+async function openPage({ request, resultingClientId }) {
+  const copy = await kept();
+  if (!copy) return fetch(request);
+  try {
+    // On a train there is often a connection that leads nowhere.
+    const response = await Promise.race([fetch(request), new Promise((_, stop) => setTimeout(stop, patience, new Error('Slow')))]);
+    if (response.status < 500) return response;
+  } catch { /* No connection. */ }
+  offline.add(resultingClientId);
+  return copy.match('./index.html');
+}
+
+async function openFile({ request, clientId }) {
+  const find = async () => (await kept())?.match(request, { ignoreSearch: true });
+  if (offline.has(clientId)) return await find() ?? fetch(request);
+  try { return await fetch(request); } catch (error) {
+    const found = await find();
+    if (found) return found;
+    throw error;
+  }
+}
+
+self.addEventListener('fetch', event => {
+  const { request } = event, { scope } = self.registration;
+  if (request.method !== 'GET' || !request.url.startsWith(scope) || request.url === `${scope}files.json`) return;
+  event.respondWith(request.mode === 'navigate' ? openPage(event) : openFile(event));
 });
