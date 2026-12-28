@@ -539,6 +539,7 @@ dialog .actions{margin-top:18px}
 #settings h3{margin:20px 0 6px;font-size:14px;font-weight:500;color:var(--sky)}
 #settings p{margin-bottom:10px}#settings .bad{color:var(--gold)}
 #settings label+label{margin-top:0}
+#settings [data-mic]{margin:12px 0}#settings [data-mic] select{box-sizing:border-box;width:100%}#settings [data-mic][hidden]{display:none}
 #settings .actions{position:sticky;bottom:0;padding:12px 0 22px;margin-top:8px;background:#141d2b}
 .pass{display:flex;gap:8px}.pass input{flex:1;min-width:0}.pass [type=button]{flex:1}
 .pass .sure{color:var(--gold)}

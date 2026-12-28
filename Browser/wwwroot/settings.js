@@ -1,4 +1,6 @@
 // Everything you can set, in one place. The parts keep their own settings and dialogs, and this shows how they are doing.
+import { choose, chosen, microphones } from './mic.js';
+
 const passcodeKey = 'glint-passcode';
 // What only the passcode opens. It is asked for again when the passcode is back.
 const opened = [passcodeKey, 'glint-github', 'glint-youtube-search', 'glint-push'];
@@ -66,7 +68,7 @@ export class Settings {
   #words = {};  // What went wrong with a switch while you look.
 
   // switches are { name: { on, set } }. push tells about notifications, before runs while an old passcode still works, and after when a new one does.
-  constructor(dialog, { server, links, dialogs, switches, push, before, after, store = localStorage }) {
+  constructor(dialog, { server, links, dialogs, switches, push, before, after, onMic, store = localStorage }) {
     Object.assign(this, { dialog, server, switches, push, after, store });
     this.links = Object.entries(links).filter(([, { alone }]) => server || alone);
     this.form = dialog.querySelector('[data-passcode]');
@@ -82,6 +84,14 @@ export class Settings {
         this.fill();
       };
     }
+    this.mic = dialog.querySelector('[name=mic]');
+    this.mic.onchange = () => {
+      delete this.#words.hey;
+      choose(this.mic.value);
+      onMic();
+      this.fill();
+    };
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => this.#listMics());
     dialog.querySelector('[data-kinds]').onclick = () => {
       delete this.#words.push;
       push.offer();
@@ -143,6 +153,7 @@ export class Settings {
   // Asks every connection how it is doing.
   async look() {
     this.fill();
+    this.#listMics();
     const turn = this.#turn = {}, before = this.store.getItem(passcodeKey);
     await Promise.all(this.links.map(async ([id, link]) => {
       let how;
@@ -157,6 +168,15 @@ export class Settings {
     const now = this.store.getItem(passcodeKey);
     if (before && !now) this.#edit(true, 'The passcode saved here didn’t work.');
     else if (now && !this.field.value && this.form.dataset.state === 'missing') this.#edit(false);
+  }
+
+  // Hidden until the browser may use a microphone, because it doesn't tell their names before that.
+  async #listMics() {
+    const all = await microphones().catch(() => []), id = chosen();
+    this.mic.replaceChildren(new Option('Your browser’s choice', ''), ...all.map(({ id, name }) => new Option(name, id)));
+    if (id && !all.some(each => each.id === id)) this.mic.append(new Option('The one you chose isn’t connected', id));
+    this.mic.value = id;
+    this.mic.parentNode.hidden = !all.length;
   }
 
   #row(id, { name, open }) {
