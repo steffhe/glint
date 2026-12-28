@@ -95,6 +95,10 @@ export function kinds({ timer, focus, today, calendar, player, github, agents, o
   const reviews = () => github.data.pulls.filter(({ state }) => state === 'review');
   const mine = () => github.data.pulls.filter(({ state }) => state !== 'review');
   const only = list => list.length === 1 && go(list[0].url);
+  const shuffle = list => {
+    if (player.source !== 'spotify') player.use('spotify');
+    player.start(list);
+  };
   // Spotify allows touch, but no voice control, so these are only on keys.
   const music = (icon, label, action) => ({
     needs: 'music',
@@ -111,11 +115,13 @@ export function kinds({ timer, focus, today, calendar, player, github, agents, o
     },
     focus: {
       group: 'Everyday', name: 'Focus',
-      read: ({ minutes = 25 }) => focus.on ? { value: timer.text.textContent, label: 'Focus', on: true, level: timer.left / timer.length }
-        : { icon: 'focus', label: `Focus ${minutes} min` },
-      press: ({ minutes = 25 }) => {
+      read: ({ minutes = 25, list }) => focus.on ? { value: timer.text.textContent, label: 'Focus', on: true, level: timer.left / timer.length }
+        : { icon: 'focus', label: `Focus ${minutes} min`, ...list && { detail: `with ${list.name}` } },
+      press: ({ minutes = 25, list }) => {
         if (focus.on) return focus.stop();
-        focus.start(minutes);
+        const music = Boolean(list && player.spotify.connected);
+        focus.start(minutes, music);
+        if (music) shuffle(list);
         night();
       }
     },
@@ -161,6 +167,11 @@ export function kinds({ timer, focus, today, calendar, player, github, agents, o
     },
     next: { group: 'Music', name: 'Next song', ...music('next', 'Next song', () => player.skip(1)) },
     back: { group: 'Music', name: 'Previous song', ...music('back', 'Previous song', () => player.back()) },
+    sleep: {
+      group: 'Music', name: 'Sleep timer',
+      read: () => player.sleepLeft ? { value: `${player.sleepLeft} min`, label: 'Music pauses', on: true } : { icon: 'night', label: 'Sleep timer', off: !player.source },
+      press: () => player.source ? player.nap() : open('music')
+    },
     playlist: {
       group: 'Music', name: 'Shuffle a playlist',
       read: ({ list }) => ({ icon: list ? 'spotify' : 'playlist', label: list?.name ?? 'Choose playlist', off: !list }),
@@ -168,8 +179,7 @@ export function kinds({ timer, focus, today, calendar, player, github, agents, o
       press: ({ list }) => {
         if (!player.spotify.connected) return open('music');
         if (!list) return false;
-        if (player.source !== 'spotify') player.use('spotify');
-        player.start(list);
+        shuffle(list);
       }
     },
     build: {

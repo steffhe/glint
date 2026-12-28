@@ -2,13 +2,21 @@
 // Glint plays no Spotify audio itself. The login stays in this browser.
 const login = 'https://accounts.spotify.com/';
 const api = 'https://api.spotify.com/v1';
-const scope = 'user-read-playback-state user-modify-playback-state playlist-read-private';
+const scope = 'user-read-playback-state user-modify-playback-state playlist-read-private user-library-read user-library-modify user-read-recently-played';
 const keys = { app: 'glint-spotify-app', session: 'glint-spotify', pending: 'glint-spotify-login' };
 
 const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 const base64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 const random = () => base64(crypto.getRandomValues(new Uint8Array(48)));
+
+// A song or an episode, the way Glint lists it. What it belongs to plays on after it.
+const people = artists => artists?.map(artist => artist.name).join(', ') ?? '';
+const entry = ({ name, uri, artists, album, show }) => ({
+  name, uri, detail: people(artists) || show?.name || '', album: album?.uri ?? show?.uri, plays: true
+});
+// The smallest cover that is still sharp.
+const cover = images => (images?.findLast(({ width }) => width >= 200) ?? images?.[0])?.url ?? '';
 
 export class SpotifyError extends Error {
   constructor(code) { super(code); this.code = code; }
@@ -24,8 +32,11 @@ export class Spotify {
 
   get app() { return this.preset || read(keys.app) || ''; }
   get connected() { return Boolean(read(keys.session)); }
-  // A login from before playlists were added doesn't include them.
-  get canList() { return Boolean(read(keys.session)?.scope?.includes('playlist-read-private')); }
+  // An older login doesn't include what was added to Glint later.
+  can(what) { return Boolean(read(keys.session)?.scope?.split(' ').includes(what)); }
+  get canList() { return this.can('playlist-read-private'); }
+  get canLike() { return this.can('user-library-read') && this.can('user-library-modify'); }
+  get canRecall() { return this.can('user-read-recently-played'); }
   disconnect() { localStorage.removeItem(keys.session); }
 
   // Whether the voice server may know the Client ID, so that you needn't paste it on this device.
@@ -141,14 +152,18 @@ export class Spotify {
     if (!state?.item) return null;
     const { item } = state, block = state.actions?.disallows ?? {};
     return {
+      uri: item.uri,
       title: item.name,
-      artist: item.artists?.map(artist => artist.name).join(', ') || item.show?.name || '',
+      artist: people(item.artists) || item.show?.name || '',
+      episode: item.type === 'episode',
+      cover: cover(item.album?.images ?? item.images ?? item.show?.images),
       link: item.external_urls?.spotify ?? 'https://open.spotify.com/',
       playing: state.is_playing,
       position: (state.progress_ms ?? 0) / 1000,
       duration: item.duration_ms / 1000,
       canSkip: !block.skipping_next,
       canBack: !block.skipping_prev,
+      canSeek: !block.seeking,
       shuffle: Boolean(state.shuffle_state),
       canShuffle: !block.toggling_shuffle,
       repeat: state.repeat_state ?? 'off',
@@ -165,20 +180,60 @@ export class Spotify {
     return items.filter(Boolean).map(({ name, uri, items, tracks }) => ({ name, uri, count: (items ?? tracks)?.total ?? 0 }));
   }
 
-  // Ten songs are the most Spotify gives at once.
+  // Ten of each kind are the most Spotify gives at once.
   async search(text) {
-    const { tracks } = await (await this.call('GET', `/search?${new URLSearchParams({ q: text, type: 'track', limit: 10 })}`)).json();
-    return tracks.items.filter(track => track && track.is_playable !== false).map(({ name, uri, artists, album }) => ({
-      name, uri, artist: artists.map(artist => artist.name).join(', '), album: album?.uri
-    }));
+    const query = new URLSearchParams({ q: text, type: 'track,album,artist,playlist,show', limit: 10 });
+    const found = await (await this.call('GET', `/search?${query}`)).json();
+    // Spotify leaves holes where something isn't available.
+    const all = (kind, detail) => (found[kind]?.items ?? []).filter(each => each && each.is_playable !== false).map(detail);
+    return {
+      songs: all('tracks', entry),
+      albums: all('albums', ({ name, uri, artists }) => ({ name, uri, detail: people(artists) })),
+      artists: all('artists', ({ name, uri }) => ({ name, uri })),
+      playlists: all('playlists', ({ name, uri, owner }) => ({ name, uri, detail: owner?.display_name ?? '' })),
+      podcasts: all('shows', ({ name, uri, id }) => ({ name, uri, id }))
+    };
   }
+
+  // The newest episodes of a podcast.
+  async episodes({ id, uri, name }) {
+    const { items } = await (await this.call('GET', `/shows/${id}/episodes?limit=10`)).json();
+    return items.filter(each => each && each.is_playable !== false).map(each => entry({ ...each, show: { uri, name } }));
+  }
+
+  // What comes after this song. Jumping ahead goes one song at a time, so the list is short.
+  async upcoming() {
+    const { queue } = await (await this.call('GET', '/me/player/queue')).json();
+    return queue.filter(Boolean).slice(0, 8).map(entry);
+  }
+
+  // The songs you heard last, each of them once.
+  async recent() {
+    const { items } = await (await this.call('GET', '/me/player/recently-played?limit=50')).json();
+    const songs = new Map(items.filter(each => each?.track).map(({ track }) => [track.uri, entry(track)]));
+    return [...songs.values()].slice(0, 20);
+  }
+
+  async liked(uri) {
+    const [liked] = await (await this.call('GET', `/me/library/contains?${new URLSearchParams({ uris: uri })}`)).json();
+    return liked;
+  }
+
+  like(uri, on) { return this.call(on ? 'PUT' : 'DELETE', `/me/library?${new URLSearchParams({ uris: uri })}`); }
+
+  async devices() {
+    const { devices } = await (await this.call('GET', '/me/player/devices')).json();
+    return devices.filter(({ id, is_restricted }) => id && !is_restricted).map(({ id, name, is_active }) => ({ id, name, active: is_active }));
+  }
+
+  // The music goes on there, or stays paused.
+  move(id) { return this.call('PUT', '/me/player', { device_ids: [id] }); }
 
   // Without an active device, wake one that has Spotify open.
   async anywhere(action) {
     try { return await action(''); } catch (error) {
       if (error.code !== 'device') throw error;
-      const { devices } = await (await this.call('GET', '/me/player/devices')).json();
-      const device = devices.find(device => device.id && !device.is_restricted);
+      const [device] = await this.devices();
       if (!device) throw error;
       return action(device.id);
     }
@@ -192,10 +247,19 @@ export class Spotify {
   repeat(mode) { return this.call('PUT', `/me/player/repeat?state=${mode}`); }
   volume(level) { return this.call('PUT', `/me/player/volume?volume_percent=${Math.round(level * 100)}`); }
 
+  seek(position) { return this.call('PUT', `/me/player/seek?position_ms=${Math.round(position * 1000)}`); }
+  queue(uri) { return this.anywhere(device => this.call('POST', `/me/player/queue?${new URLSearchParams({ uri, ...device && { device_id: device } })}`)); }
+  async jump(songs) { for (let i = 0; i < songs; i++) await this.next(); }
+
   // The rest of the album follows, so the music doesn't stop after one song.
   song({ uri, album }) {
     const what = album ? { context_uri: album, offset: { uri } } : { uris: [uri] };
     return this.anywhere(device => this.call('PUT', `/me/player/play${device && `?device_id=${device}`}`, what));
+  }
+
+  // An album, an artist or somebody's playlist, in the order you have chosen.
+  whole({ uri }) {
+    return this.anywhere(device => this.call('PUT', `/me/player/play${device && `?device_id=${device}`}`, { context_uri: uri }));
   }
 
   // Shuffle decides what comes next, so the first song needs a random place of its own.

@@ -63,7 +63,7 @@ function hint() {
       voiceServer ? 'Tap a day to see what’s on · Swipe up for your events' : 'Swipe down for the clock'][at] ?? 'Swipe down for the calendar';
     case todayPage: return today.choosable ? 'Tap the stop for your lines · A departure for when to leave' : at < 1 ? 'Swipe up for your day' : at > 1 ? 'Swipe down for your day' : 'Swipe up for departures · Down for trains';
     case pad: return at < notes.below ? 'Swipe up for your notes · Tap one to change it' : 'Swipe down for your reminders · Tap one to change it';
-    case music: return !player.source ? 'Swipe for more' : at < 1 ? 'Swipe up for the song' : at > 1 ? 'Swipe down for the song' : 'Swipe up for a list · Down for volume';
+    case music: return !player.source ? 'Swipe for more' : at < 1 ? 'Swipe up for the song' : at > 1 ? 'Swipe down for the song' : 'Swipe up for your lists · Down for volume';
     case video: return youtube.found?.length ? 'Hold a video to save it' : youtube.videos.length ? 'Hold a video to change it' : 'Swipe for more';
     case keys: return last ? 'Swipe down for more keys · Hold one to change it' : 'Swipe up for more keys · Hold one to change it';
     case code: return !github.data ? 'Swipe for more' : at < 1 ? 'Swipe up for builds and pull requests' : 'Tap one to open it on GitHub';
@@ -830,6 +830,7 @@ function nightOff() {
 
 function timeUp() {
   const focused = focus.on;
+  if (focus.music) player.hush();
   focus.stop();
   nightOff();
   if (!talk?.voice) {
@@ -1212,8 +1213,8 @@ function connect() {
   player = new Player($('player'), $('music'), $('stage'), {
     app: document.querySelector('meta[name=glint-spotify]').content, server: voiceServer,
     // Music and Glint's voice must not play at the same time.
-    onStart: silence,
-    onNote: note
+    onStart: silence, devices: $('devices'),
+    onNote: note, onTell: message => { if (!talk?.voice) { say(message); noted = true; } }
   });
   keypad = new Keypad($('keypad'), $('key'), $('stage'), {
     enabled: () => pager?.page === keys,

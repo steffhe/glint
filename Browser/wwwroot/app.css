@@ -92,17 +92,24 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 .levels i{--near:0;width:6px;height:calc(6px + 10px*var(--near));border-radius:6px;background:color-mix(in srgb,var(--sky) calc(100%*var(--near)),#3a4d66)}
 .volume{display:flex;align-items:center;gap:10px;width:calc(66*var(--u))}
 .volume svg{flex:none;width:24px;height:24px;color:#9caec3}
-.keys b{position:absolute;font-size:9px}
+.keys b{position:absolute;font-size:9px}.keys .leap b{font-size:10px;translate:0 1px}
 .keys [aria-pressed=true]{color:var(--sky);background:#20374a}
-.list h3{display:flex;align-items:center;gap:8px;margin:0;font-size:max(16px,calc(4.6*var(--u)));line-height:1.2}
-.list h3 a{display:grid;place-items:center;width:32px;height:32px;margin:-4px;color:#fff}
-.list h3 svg{width:22px;height:22px}
-.list div{display:grid;grid-template-columns:repeat(2,calc(33*var(--u)));gap:max(6px,calc(1.8*var(--u)))}
-.list div button{height:max(44px,calc(11*var(--u)));min-width:0;padding:0 8px;border-radius:calc(5*var(--u));font-size:max(12px,calc(2.7*var(--u)));line-height:1.15}
-.list button:has(small){flex-direction:column;gap:2px}
-.list button:has(small) :is(span,small){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.list small{font-size:max(11px,calc(2.3*var(--u)));font-weight:400;color:#acb7c8}
-.list .single{grid-template-columns:calc(40*var(--u))}
+.list h3{margin:0;font-size:max(16px,calc(4.6*var(--u)));line-height:1.2}
+.list nav{display:flex;align-items:center;justify-content:center;max-width:calc(80*var(--u))}
+.list nav a{display:grid;place-items:center;width:32px;height:32px;color:#fff}
+.list nav svg{width:22px;height:22px}
+.list nav button{min-height:0;height:max(34px,calc(8*var(--u)));padding:0 max(5px,calc(1.7*var(--u)));border:0;background:none;color:#9caec3;font-size:max(12px,calc(3.1*var(--u)))}
+.list nav [aria-pressed=true]{color:var(--sky)}
+.rows{display:grid;grid-template-columns:repeat(2,calc(33*var(--u)));gap:max(6px,calc(1.8*var(--u)))}
+.tile{display:flex;min-width:0;height:max(44px,calc(11*var(--u)));border-radius:calc(5*var(--u));background:var(--panel)}
+.tile button{flex:1;height:100%;min-height:0;min-width:0;padding:0 8px;border-radius:calc(5*var(--u));font-size:max(12px,calc(2.7*var(--u)));line-height:1.15}
+.tile button+button{flex:none;width:max(36px,calc(8.5*var(--u)));padding:0;margin-left:-6px;border:0;background:none;color:#9caec3}
+.tile button:has(+button){border-color:transparent;background:none}
+.tile svg{width:max(18px,calc(4.4*var(--u)));height:max(18px,calc(4.4*var(--u)))}
+.tile button:has(small){flex-direction:column;gap:2px}
+.tile button:has(small) :is(span,small){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile small{font-size:max(11px,calc(2.3*var(--u)));font-weight:400;color:#acb7c8}
+.rows.single{grid-template-columns:calc(40*var(--u))}
 .keys button{position:relative}
 .sources,.track{display:flex;align-items:center;justify-content:center;gap:8px}
 .sources button{padding:0 16px;border-radius:99px}
@@ -115,6 +122,22 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 .track a:focus-visible{outline:3px solid var(--gold)}
 #player [data-player=change]{min-width:0;background:none;border:0;font-size:max(17px,calc(5.4*var(--u)))}
 #player p{font-size:max(17px,calc(5.4*var(--u)))}
+/* The cover beside the song. Spotify wants it whole, still and barely rounded. */
+[data-source=spotify] .track{width:calc(68*var(--u));justify-content:flex-start}
+#player .track .cover{display:grid;width:auto;height:auto;border-radius:4px}
+#player .track .cover[hidden]{display:none}
+.cover img{display:block;width:max(48px,calc(14*var(--u)));height:max(48px,calc(14*var(--u)));object-fit:contain;border-radius:4px}
+[data-source=spotify] [data-player=change]{flex:1;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;align-content:center;gap:0;padding:0 calc(2.6*var(--u));text-align:left}
+[data-source=spotify] .track [data-player=link]{order:1}
+[data-source=spotify] [data-player=change]>*{max-width:100%}
+[data-player=artist]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 max(13px,calc(3.2*var(--u)))/1.3 Barlow,system-ui,sans-serif;color:#acb7c8}
+:not([data-source=spotify])>.shelf :is([data-player=artist],[data-player=like],[data-player=where]){display:none}
+#player [data-player=device]{max-width:calc(66*var(--u));min-height:max(36px,calc(8*var(--u)));padding:0 16px;font-size:max(14px,calc(3.6*var(--u)))}
+.leap path{fill:none}
+/* The minutes left take the place of the moon. */
+[data-player=sleep][aria-pressed=true] svg{display:none}[data-player=sleep] b{font-size:max(15px,calc(3.6*var(--u)))}
+#devices ul{gap:8px}#devices li button{width:100%;min-height:48px;padding:0 14px;border:1px solid #ffffff1c;background:#1b2636;color:inherit;cursor:pointer}
+#devices li [aria-pressed=true]{color:var(--sky);background:#20374a}
 [data-player=change] svg{flex:none;width:1.2em;height:1.2em;color:var(--gold)}
 [data-player=time]{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-player=title]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
