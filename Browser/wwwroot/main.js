@@ -78,7 +78,7 @@ function hint() {
     case code: return !github.data ? 'Swipe for more' : at < 1 ? 'Swipe up for builds and pull requests' : 'Tap one to open it on GitHub';
     case mind: return !memory.notes ? 'Swipe for more' : at < memory.talks ? 'Swipe up for what we’ve talked about' : 'Swipe down for what I know about you';
     case table: return game.tour ? 'Swipe the board · Tap Glint for the next mistake' : 'Tap or drag a piece to move it · Tap Glint for a hint';
-    case arena: return 'You have the blue cap · Get ready on cyan, tap on gold';
+    case arena: return capshots.hint;
     default: return notice.hidden || folding ? pager.order.length > 1 ? welcome : 'Tap the star for faces and pages' : 'Tap the alert to open it · Swipe it up to put it away';
   }
 }
@@ -1371,7 +1371,8 @@ function connect() {
     // The round stops while something else has the screen.
     shown: () => pager?.page === arena && pager.position === pager.target && !night && !choosing() && !document.hidden && !document.querySelector('dialog[open]'),
     onFeel: feeling => play(arena, feeling), onSound: name => { if (!talk?.voice && !mic) sound(name); },
-    onWin: () => celebrate(() => pager.page === arena ? { ...centre(capshots.button.getBoundingClientRect()), size: 24 } : null),
+    onWin: () => celebrate(() => pager.page === arena ? { ...centre((capshots.mode === 'arena' ? capshots.battle.zone : capshots.button).getBoundingClientRect()), size: 24 } : null),
+    onPlace: () => pager?.draw(), onHint: () => { if (pager?.page === arena && $('hint').classList.contains('resting')) say(); },
     // Its eyes follow the round, until there is none.
     onLook: at => {
       if (talk || resting || night) return;

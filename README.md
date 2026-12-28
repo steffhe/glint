@@ -81,7 +81,7 @@ Swipe left or right on the face to go around a clock, Today, reminders and notes
 - **GitHub** shows [your contributions](#your-github). Swipe up for the latest builds and for open pull requests, and tap one to open it.
 - **Memory** shows [what Glint remembers](#memory) about you. Swipe up for your earlier conversations. Tap a long note to read all of it, and tap its cross twice to delete it. The last page deletes everything.
 - **Chess** has Glint by the board as your [opponent](#chess).
-- **Capshots** is a [quick shooting game](#capshots) against Glint. It is last to begin with, so it is also one swipe right from the face.
+- **Capshots** is a [quick shooting game](#capshots) against Glint, or against Glint, Zip and Chip in the Arena. It is last to begin with, so it is also one swipe right from the face.
 
 ### Your pages
 
@@ -101,6 +101,10 @@ Glint plays by itself on your device, without a chess service or an account, so 
 
 ### Capshots
 
+There are two games: the **Duel** and the **Arena**. Choose one with the buttons on the page.
+
+#### Duel
+
 You and Glint are hover drones with caps, circling a round platform in space. A tap anywhere on it, Space or Enter does the only thing there is to do: you shoot straight across and turn around. Shots land at once. Watch the crosshair opposite your blue drone. It spreads out and turns cyan as Glint approaches, then closes and turns gold when a shot will hit.
 
 Orange arrows beside your drone warn that Glint's charged shot is on course to hit you. Tap as the arrows turn red to reverse direction. If the shot misses because of that last-second turn, you get a **perfect dodge** and your gun reloads instantly.
@@ -108,6 +112,24 @@ Orange arrows beside your drone warn that Glint's charged shot is on course to h
 A clean hit is a **capshot**: it knocks the cap off, and the cap flies to your side of the score. A graze only loosens the cap, and then the next hit takes it. A blue ring replaces the crosshair while you reload. Tapping then only turns you and slows the reload a little. A miss takes longer to reload than a hit. So aiming pays better than tapping wildly. The first to three caps wins, and the last capshot plays in slow motion. A phone that can vibrate gives a short buzz for every capshot.
 
 Glint gets quicker for every round you win in a row, and starts over when you lose. The round pauses when you leave the page. After each round you can see your hits out of shots fired and your perfect dodges. Your streak and your best one are saved in your browser. The rules and Glint's way of playing are in `arena.js`, and `capshots.js` draws the game, with the look of [Capshots](https://github.com/steffhe/Capshots), the 3D shooter it is based on.
+
+#### Arena
+
+You meet Glint, Zip and Chip on **Orbital Yard**, a small map that is always in sight. Three hits send a drone's cap flying, but that is not a point yet: the cap lies on the floor until someone picks it up, and that can be anyone. The first to seven caps wins, usually in about a minute.
+
+| | Keyboard and mouse | Touch |
+|---|---|---|
+| Move | WASD or the arrow keys | Left thumb |
+| Aim | Mouse | Right thumb |
+| Shoot | Hold the left button | Push the right thumb outward |
+| Dash | Space | The button between or above your thumbs |
+| Pause | Escape | The pause button |
+
+The ring around your drone shows your ten shots, and the thin one your dash. An empty gun loads in a second. Containers stop shots, and a crate breaks after four. Every 15 seconds the middle offers rapid fire, a shield, triple shots or a repair. If you lose your cap, you are back two seconds later, and protected until you fire.
+
+Glint keeps its distance and takes cover when it is hurt. Zip rushes at you. Chip goes for those who are busy with someone else, and steals caps. They play by your rules, need a clear line to shoot, and need a moment to react. With touch, your aim is pulled a little towards a drone you nearly point at.
+
+The game takes the whole window during a match, and pauses when you leave it. Your wins, matches and fastest win are saved in your browser, apart from the Duel's. `battle.js` has the rules and the three rivals and runs without a browser, `battle-view.js` draws and steers the game, and `paint.js` has the drones and caps of both games.
 
 ### Keys
 

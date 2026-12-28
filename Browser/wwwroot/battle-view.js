@@ -1,0 +1,732 @@
+// Draws and steers Capshots Arena, whose rules are in battle.js. The whole map is always in sight: on an upright phone it
+// lies on its side, so that it gets as large as it can. Flat colours only, as everywhere in Glint.
+import { Battle, bend, bolt, brain, cooling, every, field, full, goal, landing, loading, magazine, protection, spawns, step, styles } from './battle.js';
+import { Painter, colors, pick, sides } from './paint.js';
+
+const key = 'glint-arena', turn = 2 * Math.PI;
+const names = ['You', 'Glint', 'Zip', 'Chip'];
+const labels = { rapid: 'Rapid fire', shield: 'Shield', triple: 'Triple shot', repair: 'Repair' };
+const deck = { floor: '#3f4d63', tile: '#445369', shade: '#334057', roof: '#8493aa', edge: '#a7b4c7', front: '#56657d', rib: '#75849b', crate: '#c08b4a', lid: '#dba860', board: '#8d6130', bolts: { rapid: '#ffcc4d', shield: '#5fe3e0', triple: '#c79bff', repair: '#ff7c98' } };
+const rim = .8, size = 6.2, freeze = .06, quake = .25, encore = 1.5;
+const wide = 48;  // How far a thumb goes on a stick, in pixels.
+const lines = { start: ['Four caps, one floor', 'Watch your cap!', 'Caps on? Go!'] };
+// What a power-up looks like, about one wide.
+const marks = {
+  rapid: new Path2D('M.12-.5L-.32.08H-.04L-.12.5L.32-.1H.04Z'),
+  shield: new Path2D('M0-.48L.4-.32V.02C.4.28.2.42 0 .5C-.2.42-.4.28-.4.02V-.32Z'),
+  triple: new Path2D('M-.36.1a.14.14 0 1 0 .01 0ZM0-.36a.14.14 0 1 0 .01 0ZM.36.1a.14.14 0 1 0 .01 0Z'),
+  repair: new Path2D('M0 .42C-.62.02-.5-.4-.22-.4C-.08-.4 0-.3 0-.2C0-.3.08-.4.22-.4C.5-.4.62.02 0 .42Z')
+};
+const directions = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const count = value => Number.isInteger(value) && value > 0 ? value : 0;
+export const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+export class BattleView extends Painter {
+  state = 'ready';  // ready, playing, paused, encore or over
+  time = 0;
+  extra = 0;  // Time that is less than one step.
+  hold = 0;
+  shake = 9;
+  keys = new Set();
+  sticks = {};
+  pointer = null;
+  touch = matchMedia('(pointer: coarse)').matches;
+
+  // onState hears when something changes that the texts and buttons show, and onPlace when Glint's face has a new seat.
+  constructor(root, { shown, seat, onFeel, onLook, onSound, onWin, onState, onPlace }) {
+    super();
+    const find = name => root.querySelector(name);
+    Object.assign(this, { root, shown, seat, onFeel, onLook, onSound, onWin, onState, onPlace, zone: find('.field'), canvas: find('.field canvas'), stop: find('.hold'), jump: find('.dash') });
+    this.pen = this.canvas.getContext('2d');
+    this.floor = document.createElement('canvas');
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch { /* A first match, then. */ }
+    this.saved = { played: count(saved?.played), wins: count(saved?.wins), fastest: count(saved?.fastest), outs: count(saved?.outs) };
+    this.fresh();
+    this.listen();
+    new ResizeObserver(() => this.fit()).observe(this.zone);
+  }
+
+  get playing() { return this.state === 'playing' || this.state === 'encore'; }
+
+  fresh() {
+    this.battle = new Battle({ brains: [styles.glint, styles.zip, styles.chip].map(brain), onEvent: (...event) => this.happen(...event) });
+    // Nobody is hit before they have seen where they are.
+    for (const drone of this.battle.drones) drone.safe = protection;
+    this.looks = this.battle.drones.map(() => ({ squash: 0, born: -9, fell: -9, look: 1, recoil: 9, flash: 9 }));
+    Object.assign(this, { drops: [], rings: [], notes: [], flights: [], extra: 0, hold: 0, shake: 9 });
+  }
+
+  begin() {
+    if (this.playing) return;
+    if (this.state !== 'paused') {
+      this.fresh();
+      this.onFeel('ready');
+      this.note(pick(lines.start), { x: field.width / 2, y: field.height / 2 }, colors.gold, 1.5, 1.6);
+    }
+    this.go('playing');
+  }
+
+  pause() {
+    if (this.state !== 'playing') return;
+    this.go('paused');
+    this.onLook(null);
+  }
+
+  go(state) {
+    this.state = state;
+    this.release();
+    // During a match, a finger belongs to the game and not to the pages, and the game has the whole window.
+    this.zone.classList.toggle('mine', this.playing);
+    document.body.classList.toggle('battling', this.playing);
+    this.stop.hidden = state !== 'playing';
+    this.jump.hidden = state !== 'playing' || !this.touch;
+    this.onState();
+    this.fit();
+  }
+
+  // Lets go of every key and finger.
+  release() {
+    this.keys.clear();
+    this.sticks = {};
+    if (this.pointer) this.pointer.down = false;
+    this.wish = false;
+    Object.assign(this.battle.drones[0].order, { x: 0, y: 0, fire: false, dash: false });
+  }
+
+  listen() {
+    const { zone } = this;
+    zone.addEventListener('pointerdown', e => {
+      if (this.state !== 'playing' || e.target.closest('button')) return;
+      e.preventDefault();
+      if (e.pointerType !== 'mouse') {
+        this.finger(true);
+        const box = zone.getBoundingClientRect(), side = e.clientX < box.x + box.width / 2 ? 'move' : 'aim';
+        if (this.sticks[side]) return;
+        this.sticks[side] = { id: e.pointerId, from: { x: e.clientX - box.x, y: e.clientY - box.y }, x: 0, y: 0 };
+        zone.setPointerCapture(e.pointerId);
+      } else if (e.button === 0) {
+        this.finger(false);
+        this.pointer = { ...this.at(e), down: true };
+        zone.setPointerCapture(e.pointerId);
+      }
+    });
+    zone.addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse') {
+        this.pointer = { ...this.at(e), down: this.pointer?.down ?? false };
+        return;
+      }
+      const stick = Object.values(this.sticks).find(({ id }) => id === e.pointerId);
+      if (!stick) return;
+      const { x, y } = this.at(e), dx = x - stick.from.x, dy = y - stick.from.y, long = Math.hypot(dx, dy);
+      // A stick follows a thumb that goes too far.
+      if (long > wide) Object.assign(stick.from, { x: x - dx / long * wide, y: y - dy / long * wide });
+      const part = Math.min(1, long / wide);
+      Object.assign(stick, long ? { x: dx / long * part, y: dy / long * part } : { x: 0, y: 0 });
+    });
+    const up = e => {
+      if (e.pointerType === 'mouse') {
+        if (this.pointer) this.pointer.down = false;
+        return;
+      }
+      for (const [side, { id }] of Object.entries(this.sticks)) if (id === e.pointerId) delete this.sticks[side];
+    };
+    for (const kind of ['pointerup', 'pointercancel']) zone.addEventListener(kind, up);
+    zone.addEventListener('contextmenu', e => { if (this.playing) e.preventDefault(); });
+    this.stop.onclick = () => this.pause();
+    this.jump.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      this.wish = true;
+    });
+    // Before anyone else hears of it, so that no key does something else during a match.
+    addEventListener('keydown', e => {
+      if (this.state !== 'playing' || !this.shown() || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab' || /^F\d/.test(e.key)) return;
+      if (e.target.closest?.('button') && (e.key === 'Enter' || e.key === ' ') && e.target !== this.jump && e.target.matches(':focus-visible')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (directions[e.code]) this.keys.add(e.code);
+      else if (e.repeat) return;
+      else if (e.key === 'Escape') this.pause();
+      else if (e.code === 'Space') this.wish = true;
+    }, true);
+    addEventListener('keyup', e => this.keys.delete(e.code), true);
+    addEventListener('blur', () => this.pause());
+  }
+
+  at(e) {
+    const box = this.zone.getBoundingClientRect();
+    return { x: e.clientX - box.x, y: e.clientY - box.y };
+  }
+
+  finger(touch) {
+    if (this.touch === touch) return;
+    this.touch = touch;
+    this.jump.hidden = !touch;
+    this.fit();
+  }
+
+  // From the map to the picture and back, which is the same: on its side, across and down change places.
+  flip({ x, y }) { return this.turned ? { x: y, y: x } : { x, y }; }
+  point(at) {
+    const { x, y } = this.flip(at);
+    return { x: this.left + x * this.scale, y: this.top + y * this.scale };
+  }
+
+  // What your keys, mouse and thumbs ask for.
+  steer() {
+    const { battle, keys, sticks: { move, aim }, pointer } = this, you = battle.drones[0];
+    let x = move?.x ?? 0, y = move?.y ?? 0, angle = null, fire = false;
+    for (const code of keys) {
+      x += directions[code][0];
+      y += directions[code][1];
+    }
+    if (Math.hypot(x, y) < .16) x = y = 0;
+    const way = this.flip({ x, y });
+    if (this.touch) {
+      const part = aim ? Math.hypot(aim.x, aim.y) : 0;
+      if (part > .25) {
+        const to = this.flip(aim);
+        angle = this.help(you, Math.atan2(to.y, to.x));
+        fire = part > .6;
+      } else if (way.x || way.y) angle = you.angle + bend(you.angle, Math.atan2(way.y, way.x)) * .15;
+    } else if (pointer) {
+      const from = this.point(you), to = this.flip({ x: pointer.x - from.x, y: pointer.y - from.y + .35 * this.scale });
+      angle = Math.atan2(to.y, to.x);
+      fire = pointer.down;
+    }
+    battle.steer({ x: way.x, y: way.y, angle, fire, ...this.wish && { dash: true } });
+    this.wish = false;
+  }
+
+  // A thumb is not as exact as a mouse, so it is pulled a little towards someone it nearly points at.
+  help(you, angle) {
+    const near = this.battle.drones.filter(each => each !== you && !each.gone && this.battle.clear(you, each))
+      .map(each => bend(angle, Math.atan2(each.y - you.y, each.x - you.x))).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+    return Math.abs(near) < .24 ? angle + near * .75 : angle;
+  }
+
+  happen(kind, { drone, by, at, cap, kind: what }) {
+    const { looks, battle } = this, yours = drone?.id === 0 || by?.id === 0, sound = name => this.onSound(name);
+    const look = drone && looks[drone.id];
+    if (kind === 'shot') {
+      look.recoil = 0;
+      sound(yours ? 'bolt' : 'boltFar');
+    } else if (kind === 'spark') this.splash(at, colors.white, 3, .5);
+    else if (kind === 'hit') {
+      Object.assign(look, { squash: 1, flash: 0 });
+      this.splash(at, sides[drone.id].main, 5);
+      if (yours) sound(drone.id ? 'tick' : 'graze');
+    } else if (kind === 'block') {
+      this.rings.push({ at: drone, color: colors.line, age: 0, wide: 1.2 });
+      if (yours) sound('block');
+    } else if (kind === 'crate') {
+      this.splash(at, deck.lid, 9);
+      this.splash(at, deck.board, 6);
+      sound('crate');
+    } else if (kind === 'dash') {
+      look.dashed = this.time;
+      this.splash(drone, sides[drone.id].main, 5, .5);
+      if (yours) sound('dash');
+    } else if (kind === 'out') {
+      const side = sides[drone.id];
+      look.fell = this.time;
+      this.splash(drone, side.cap, 9);
+      this.splash(drone, colors.white, 5);
+      this.splash(drone, colors.gold, 9, 1.2, true);
+      this.rings.push({ at: { x: drone.x, y: drone.y }, color: colors.gold, age: 0, wide: 2.6 });
+      this.note('CAPSHOT!', drone, colors.gold, yours ? 1.9 : 1.05, yours ? 1 : .8);
+      if (yours) {
+        this.hold = this.still ? 0 : freeze;
+        this.shake = 0;
+        navigator.vibrate?.(drone.id ? 45 : [70, 50, 70]);
+        sound(drone.id ? 'capshot' : 'capLost');
+      } else sound('crash');
+      if (drone.id === 1) this.onFeel('shocked');
+    } else if (kind === 'return') {
+      look.born = this.time;
+      if (yours) sound('turn');
+    } else if (kind === 'take') {
+      this.flights.push({ cap: cap.owner, who: drone.id, from: { x: cap.x, y: cap.y }, age: 0 });
+      this.note('+1', { x: drone.x, y: drone.y }, sides[drone.id].main, 1.3, .8, 1.5);
+      this.rings.push({ at: { x: cap.x, y: cap.y }, color: sides[drone.id].main, age: 0, wide: 1.6 });
+      sound(yours ? 'grab' : 'grabFar');
+      if (drone.id === 1) this.onFeel('pleased');
+      if (drone.score === goal - 1) this.note('Match point!', { x: field.width / 2, y: field.height / 2 - 2 }, sides[drone.id].main, 1.4, 1.3);
+      this.onState();
+    } else if (kind === 'appear') sound('appear');
+    else if (kind === 'power') {
+      this.note(labels[what], drone, deck.bolts[what], yours ? 1.2 : .9, 1);
+      this.splash(drone, deck.bolts[what], 8, 1, true);
+      if (yours) sound('power');
+    } else if (kind === 'over') this.finish(battle);
+  }
+
+  finish({ winner, time, drones: [you] }) {
+    const { saved } = this, won = winner === 0, seconds = Math.max(1, Math.round(time));
+    this.record = won && saved.wins > 0 && seconds < saved.fastest;
+    saved.played++;
+    saved.outs += you.outs;
+    if (won) {
+      saved.wins++;
+      saved.fastest = saved.fastest ? Math.min(saved.fastest, seconds) : seconds;
+    }
+    localStorage.setItem(key, JSON.stringify(saved));
+    this.remains = encore;
+    this.onFeel(winner === 1 ? 'won' : won ? 'lost' : 'shocked');
+    this.go('encore');
+  }
+
+  // The texts beside the map.
+  get words() {
+    const { state, battle: { winner, time }, saved: { played, wins, fastest } } = this;
+    const record = played ? `${wins} of ${played} won${fastest ? ` · Fastest ${clock(fastest)}` : ''}` : '';
+    const how = this.touch ? 'Left thumb moves, right thumb aims and shoots' : 'WASD to move, mouse to aim and shoot, Space to dash';
+    return {
+      ready: ['Arena', `Knock caps off and pick them up. First to ${goal}. ${record || how}`], playing: ['Arena', ''], paused: ['Paused', how], encore: [winner === 0 ? 'You won!' : `${names[winner]} won`, ''],
+      over: [winner === 0 ? 'You won!' : `${names[winner]} won`, `${clock(time)}${this.record ? ', your fastest win' : ''} · ${record}`]
+    }[state];
+  }
+
+  // Your match in numbers, once it is over.
+  get results() {
+    const { score, outs, fired, hits } = this.battle.drones[0];
+    return [['Caps', score], ['Capshots', outs], ['Accuracy', `${fired ? Math.round(100 * Math.min(1, hits / fired)) : 0}%`]];
+  }
+
+  tell() {
+    const { battle: { drones, winner }, saved: { played, wins, fastest }, state } = this;
+    return {
+      arena_rules: `Four drones, the person against you, Zip and Chip. First to pick up ${goal} caps.`, arena_matches: played, arena_wins: wins, ...fastest && { arena_fastest_win: clock(fastest) },
+      ...state !== 'ready' && { arena_caps: Object.fromEntries(drones.map(({ score, id }) => [['person', 'you', 'Zip', 'Chip'][id], score])) },
+      ...winner !== null && { arena_last_winner: ['the person', 'you', 'Zip', 'Chip'][winner] }
+    };
+  }
+
+  splash(at, color, amount, fast = 1, star = false) {
+    if (this.still) return;
+    for (let i = 0; i < amount; i++) {
+      const angle = Math.random() * turn, speed = (2 + 6 * Math.random()) * fast;
+      this.drops.push({ x: at.x, y: at.y, dx: Math.cos(angle) * speed, dy: Math.sin(angle) * speed, size: .1 + .16 * Math.random(), age: 0, life: .25 + .4 * Math.random(), color, star });
+    }
+  }
+
+  note(text, at, color, large, life, higher = 0) { this.notes.push({ text, at: { x: at.x, y: at.y }, color, large, life, higher, age: 0 }); }
+
+  // Where the map, the scores, the sticks and Glint's face go.
+  fit() {
+    const { clientWidth: width, clientHeight: height } = this.zone;
+    if (!width || !height) return;
+    const sharp = Math.min(3, devicePixelRatio), upright = height > width, thumbs = this.touch && this.playing;
+    let room;
+    if (upright) {
+      const head = Math.min(height * .17, 130), foot = thumbs ? Math.min(150, height * .2) : 6;
+      Object.assign(this, { face: { x: width / 2 - 90, y: 4, width: 180, height: head - 34 }, board: { x: 6, y: head - 28, width: width - 12, height: 28, columns: 4 } });
+      room = { x: 4, y: head + 4, width: width - 8, height: height - head - foot - 8 };
+      this.rest = { move: { x: Math.max(74, width * .2), y: height - 76 }, aim: { x: width - Math.max(74, width * .2), y: height - 76 } };
+    } else {
+      const side = Math.max(thumbs ? 150 : 128, Math.min(width * .12, 230)), scores = Math.min(130, Math.max(96, height * .34));
+      Object.assign(this, { face: { x: 6, y: 6, width: side - 12, height: Math.min(side * .6, height * .3) }, board: { x: width - Math.min(side, 160) + 10, y: 58, width: Math.min(side, 160) - 20, height: scores, columns: 1 } });
+      room = { x: side, y: 5, width: width - 2 * side, height: height - 10 };
+      this.rest = { move: { x: side / 2, y: height - 74 }, aim: { x: width - side / 2, y: height - 74 } };
+    }
+    this.turned = upright;
+    const across = (upright ? field.height : field.width) + 2 * rim, down = (upright ? field.width : field.height) + 2 * rim + 1.1;
+    this.scale = Math.max(1, Math.min(room.width / across, room.height / down));
+    this.left = room.x + (room.width - across * this.scale) / 2 + rim * this.scale;
+    this.top = room.y + (room.height - down * this.scale) / 2 + (rim + 1.1) * this.scale;
+    Object.assign(this, { width, height, sharp });
+    for (const canvas of [this.canvas, this.floor]) Object.assign(canvas, { width: Math.round(width * sharp), height: Math.round(height * sharp) });
+    for (const [name, value] of Object.entries(this.face)) this.seat.style[{ x: 'left', y: 'top' }[name] ?? name] = `${value}px`;
+    // The dash button is between the sticks, or above the right one.
+    this.jump.style.left = `${upright ? width / 2 : this.rest.aim.x}px`;
+    this.jump.style.top = `${upright ? height - 76 : height - 172}px`;
+    this.drawn = null;
+    this.onPlace();
+    this.draw();
+  }
+
+  step(dt, still) {
+    this.still = still;
+    dt = Math.min(dt, .05);
+    const shown = this.shown();
+    if (!shown) this.pause();
+    if (this.root.style.visibility === 'hidden' || !shown && this.state !== 'encore') return;
+    const held = Math.min(this.hold, dt);
+    this.hold -= held;
+    const world = dt - held;
+    this.time += world;
+    if (this.state === 'playing') {
+      for (this.extra += world; this.extra >= step && this.state === 'playing'; this.extra -= step) {
+        this.steer();
+        this.battle.tick();
+      }
+      this.watch();
+    } else if (this.state === 'encore' && (this.remains -= dt) <= 0) {
+      const { winner } = this.battle;
+      this.go('over');
+      this.onSound(winner ? 'lost' : 'won');
+      this.onLook(null);
+      if (!winner) this.onWin();
+    }
+    this.shake += dt;
+    for (const each of this.looks) {
+      each.squash = Math.max(0, each.squash - 4 * world);
+      each.recoil += world;
+      each.flash += world;
+    }
+    for (const drop of this.drops) {
+      drop.x += drop.dx * world;
+      drop.y += drop.dy * world;
+      drop.dx *= Math.exp(-3 * world);
+      drop.dy *= Math.exp(-3 * world);
+    }
+    for (const list of ['drops', 'rings', 'notes', 'flights']) {
+      for (const each of this[list]) each.age += world;
+      this[list] = this[list].filter(({ age, life = .5 }) => age < life);
+    }
+    this.draw();
+  }
+
+  // Glint follows its own drone, and now and then yours.
+  watch() {
+    const { drones } = this.battle, who = drones[1].gone || Math.sin(this.time * .9) > .3 ? 0 : 1, { x, y } = this.point(drones[who]), box = this.zone.getBoundingClientRect();
+    this.onLook({ x: box.x + x, y: box.y + y });
+  }
+
+  draw() {
+    const { pen, sharp, battle, scale, still } = this;
+    if (!scale) return;
+    const shake = still ? 0 : .22 * scale * Math.max(0, 1 - this.shake / quake) ** 2;
+    this.stage();
+    pen.setTransform(1, 0, 0, 1, 0, 0);
+    pen.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    const x = shake * Math.sin(this.shake * 95), y = shake * Math.cos(this.shake * 80);
+    pen.drawImage(this.floor, x * sharp, y * sharp);
+    pen.setTransform(sharp * scale, 0, 0, sharp * scale, (this.left + x) * sharp, (this.top + y) * sharp);
+    pen.lineCap = pen.lineJoin = 'round';
+    this.pad();
+    // A little between two steps, so that everything glides on fast screens too.
+    const part = this.state === 'playing' ? this.extra / step : 1, between = each => this.flip({ x: each.before.x + (each.x - each.before.x) * part, y: each.before.y + (each.y - each.before.y) * part });
+    for (const cap of battle.caps) this.floorCap(cap);
+    const order = battle.drones.map(drone => ({ drone, at: between(drone) })).sort((a, b) => a.at.y - b.at.y);
+    for (const { drone, at } of order) if (!drone.gone) this.under(drone, at);
+    for (const shot of battle.bolts) this.shot(shot, between(shot));
+    for (const { drone, at } of order) this.drone(drone, at);
+    for (const { at, color, age, wide: far } of this.rings) {
+      const { x, y } = this.flip(at), grown = age / .5;
+      pen.lineWidth = .22 * (1 - grown);
+      pen.strokeStyle = color;
+      this.circle(x, y, .7 + far * (1 - (1 - grown) ** 3), true);
+    }
+    for (const drop of this.drops) {
+      const { x, y } = this.flip(drop), small = drop.size * (1 - (drop.age / drop.life) ** 2);
+      pen.fillStyle = drop.color;
+      if (drop.star) this.sparkle(x, y, 2.2 * small, drop.age * 4);
+      else this.circle(x, y, small);
+    }
+    this.sight(order.find(({ drone }) => !drone.id));
+    for (const each of this.notes) this.say(each);
+    pen.setTransform(sharp, 0, 0, sharp, 0, 0);
+    this.scores();
+    for (const each of this.flights) this.flight(each);
+    if (this.touch && this.state === 'playing') for (const side of ['move', 'aim']) this.stick(side);
+  }
+
+  // What stays: space, the deck and its walls. They are drawn once, and again when a crate is hit.
+  stage() {
+    const state = this.battle.walls.map(({ hits }) => hits).join();
+    if (this.drawn === state) return;
+    this.drawn = state;
+    const { sharp, scale } = this, front = this.pen, pen = this.floor.getContext('2d');
+    this.pen = pen;
+    pen.setTransform(sharp, 0, 0, sharp, 0, 0);
+    pen.clearRect(0, 0, this.width, this.height);
+    pen.fillStyle = colors.star;
+    const { face } = this;
+    for (let i = 1; i < 90; i++) {
+      const x = this.width * (i * .618 % 1), y = this.height * (i * .7549 % 1);
+      // Not in Glint's face.
+      if (x < face.x || y < face.y || x > face.x + face.width || y > face.y + face.height) this.circle(x, y, .5 + .8 * (i * .37 % 1));
+    }
+    pen.setTransform(sharp * scale, 0, 0, sharp * scale, this.left * sharp, this.top * sharp);
+    const { x: across, y: down } = this.flip({ x: field.width, y: field.height });
+    // The hull, its line of light and the deck in large plates.
+    this.box(-rim, -rim, across + 2 * rim, down + 2 * rim, 1.7, colors.hull);
+    this.box(-.42, -.42, across + .84, down + .84, 1.35, colors.line);
+    this.box(-.22, -.22, across + .44, down + .44, 1.2, deck.floor);
+    pen.save();
+    pen.beginPath();
+    pen.roundRect(-.22, -.22, across + .44, down + .44, 1.2);
+    pen.clip();
+    for (let x = 0; x < across / 4; x++) for (let y = 0; y < down / 4; y++) if ((x + y) % 2) this.box(x * 4 + (across % 4) / 2 - 2, y * 4 + (down % 4) / 2 - 2, 4, 4, 0, deck.tile);
+    pen.restore();
+    // Where each starts.
+    spawns.forEach((each, id) => {
+      const at = this.flip(each);
+      pen.strokeStyle = sides[id].dark;
+      pen.lineWidth = .14;
+      this.circle(at.x, at.y, 1.25, true);
+    });
+    const walls = this.battle.walls.map(wall => {
+      const { x, y } = this.flip(wall), size = this.flip({ x: wall.width, y: wall.height });
+      return { ...wall, x, y, width: size.x, height: size.y };
+    });
+    // Their flat shadows first, so that they never fall on another wall.
+    for (const { x, y, width, height } of walls) this.box(x + .22, y + .3, width, height, .3, deck.shade);
+    for (const wall of walls) if (!wall.hits) this.box(wall.x, wall.y, wall.width, wall.height, .3, deck.front);
+    for (const wall of walls) if (!wall.hits) this.box(wall.x, wall.y, wall.width, wall.height - .42, .3, deck.edge);
+    for (const wall of walls) if (!wall.hits) this.box(wall.x + .14, wall.y + .14, wall.width - .28, wall.height - .7, .2, deck.roof);
+    for (const { x, y, width, height, hits } of walls) {
+      if (hits) {
+        this.box(x + .05, y + .05, width - .1, height - .1, .22, deck.board);
+        this.box(x + .05, y + .05, width - .1, height - .42, .22, deck.crate);
+        this.box(x + .22, y + .2, width - .44, height - .74, .12, deck.lid);
+        // It cracks a little more with every hit.
+        pen.strokeStyle = deck.board;
+        pen.lineWidth = .1;
+        const cracks = [[.3, .25, .7, .75], [1.2, .2, .8, .6], [.35, 1.05, .8, .7]].slice(0, 4 - hits);
+        for (const [a, b, c, d] of cracks) {
+          pen.beginPath();
+          pen.moveTo(x + a, y + b);
+          pen.lineTo(x + (a + c) / 2 + .1, y + (b + d) / 2 - .06);
+          pen.lineTo(x + c, y + d);
+          pen.stroke();
+        }
+        continue;
+      }
+      // Ribs along a container, and a strip of light on its front.
+      const long = width > height;
+      for (let at = .7; at < (long ? width : height - .6) - .4; at += .62) long ? this.box(x + at, y + .3, .16, height - 1.02, .08, deck.rib) : this.box(x + .3, y + at - .2, width - .6, .16, .08, deck.rib);
+      this.box(x + .3, y + height - .27, width - .6, .1, .05, colors.line);
+    }
+    this.pen = front;
+  }
+
+  // The middle, where the power-ups come. The ring fills until the next one.
+  pad() {
+    const { pen, battle: { power, next } } = this, { x, y } = this.flip({ x: field.width / 2, y: field.height / 2 });
+    pen.lineWidth = .14;
+    pen.strokeStyle = deck.shade;
+    this.circle(x, y, 1.15, true);
+    if (!power) {
+      pen.strokeStyle = colors.line;
+      pen.beginPath();
+      pen.arc(x, y, 1.15, -turn / 4, -turn / 4 + turn * Math.max(0, 1 - next / every));
+      pen.stroke();
+      return;
+    }
+    const age = this.battle.time - power.since, grown = this.still || age > .5 ? 1 : 1 - Math.cos(age * 14) * (1 - age / .5), bob = this.still ? 0 : .1 * Math.sin(this.time * 4);
+    pen.fillStyle = deck.shade;
+    this.circle(x, y, .8);
+    this.badge(power.kind, x, y - .15 + bob, .9 * Math.max(0, grown));
+  }
+
+  badge(kind, x, y, radius) {
+    const { pen } = this;
+    pen.fillStyle = deck.bolts[kind];
+    this.circle(x, y, radius);
+    pen.save();
+    pen.translate(x, y);
+    pen.scale(radius * 1.15, radius * 1.15);
+    pen.fillStyle = colors.screen;
+    pen.fill(marks[kind]);
+    pen.restore();
+  }
+
+  // A cap that waits for someone. The gold ring makes it easy to find.
+  floorCap(cap) {
+    const { pen, still, time } = this, { x, y } = this.flip(cap), up = Math.max(0, 1 - cap.age / landing), high = still ? 0 : 1.6 * Math.sin(Math.PI * Math.min(1, cap.age / landing)) + (up ? 0 : .1 * Math.sin(time * 5));
+    pen.fillStyle = deck.shade;
+    pen.beginPath();
+    pen.ellipse(x, y + .3, .75, .35, 0, 0, turn);
+    pen.fill();
+    if (!up) {
+      pen.strokeStyle = colors.gold;
+      pen.lineWidth = .13;
+      this.circle(x, y, 1.05 + (still ? 0 : .08 * Math.sin(time * 5)), true);
+    }
+    this.cap(x, y - high, 1.55, sides[cap.owner], -1, still ? 0 : up * up * 7);
+  }
+
+  // On the floor under a drone: its shadow, and around yours the shots you have left and your dash.
+  under(drone, { x, y }) {
+    const { pen } = this;
+    pen.fillStyle = deck.shade;
+    pen.beginPath();
+    pen.ellipse(x + .1, y + .75, .8, .38, 0, 0, turn);
+    pen.fill();
+    if (drone.id) return;
+    const share = drone.load ? 1 - drone.load / loading : 1, left = drone.load ? magazine * share : drone.ammo, piece = turn / magazine;
+    pen.lineWidth = .17;
+    for (let i = 0; i < magazine; i++) {
+      pen.strokeStyle = i < left ? drone.load ? colors.gap : sides[0].main : deck.shade;
+      pen.beginPath();
+      pen.arc(x, y, 1.5, -turn / 4 + piece * i + .1, -turn / 4 + piece * (i + 1) - .1);
+      pen.stroke();
+    }
+    pen.lineWidth = .1;
+    pen.strokeStyle = drone.cool ? colors.gap : colors.line;
+    pen.beginPath();
+    pen.arc(x, y, 1.78, turn / 4, turn / 4 + turn * (1 - drone.cool / cooling));
+    pen.stroke();
+  }
+
+  // A bolt with a tail, in the colour of who fired it.
+  shot(shot, { x, y }) {
+    const { pen } = this, way = this.flip({ x: shot.dx, y: shot.dy }), long = Math.min(1.5, shot.age * bolt.speed) / bolt.speed;
+    for (const [width, color, tail] of [[.42, sides[shot.owner].main, 1], [.17, colors.white, .6]]) {
+      pen.strokeStyle = color;
+      pen.lineWidth = width;
+      pen.beginPath();
+      pen.moveTo(x - way.x * long * tail, y - way.y * long * tail - .35);
+      pen.lineTo(x, y - .35);
+      pen.stroke();
+    }
+  }
+
+  drone(drone, { x, y }) {
+    const { pen, still, time } = this, { id, gone } = drone, side = sides[id], look = this.looks[id], down = gone ? (time - look.fell) / .5 : 0;
+    if (gone && (still || down > 1)) return;
+    const since = Math.min(1, (time - look.born) / .4), grown = still || since === 1 ? 1 : Math.max(.02, 1 - Math.cos(since * 7) * (1 - since));
+    const toward = this.flip({ x: Math.cos(drone.angle), y: Math.sin(drone.angle) }), way = this.flip({ x: drone.vx, y: drone.vy }), wide = still ? 0 : look.squash * Math.sin(look.squash * 9) * .2;
+    // The eyes follow the gun softly.
+    look.look += (Math.max(-1, Math.min(1, toward.x * 1.6)) - look.look) * (still ? 1 : .2);
+    const angle = Math.atan2(toward.y, toward.x), kick = look.recoil < .1 && !still ? .12 : 0, high = y - .35 + (still ? 0 : .07 * Math.sin(time * 5 + 2 * id));
+    const gun = () => {
+      pen.save();
+      pen.translate(x + toward.x * (.75 - kick), high + .3 + toward.y * (.6 - kick));
+      pen.rotate(angle);
+      // Never upside down.
+      pen.scale(size * 1.25 * grown, size * 1.25 * grown * (toward.x < 0 ? -1 : 1));
+      this.gun(drone.load ? 1 - drone.load / loading : drone.ammo / magazine);
+      if (look.recoil < .06) {
+        pen.fillStyle = colors.white;
+        this.sparkle(.13, 0, .06);
+      }
+      pen.restore();
+    };
+    // Behind the drone when it points away from you.
+    if (!gone && toward.y < -.2) gun();
+    pen.save();
+    pen.translate(x, high);
+    if (gone) pen.rotate(down * down * 2.4);
+    const large = size * grown * (gone ? 1 - down ** 3 : 1);
+    pen.scale(large * (1 + wide), large * (1 - wide));
+    if (!gone) pen.rotate(.02 * way.x);
+    this.body(look.flash < .07 ? { ...side, main: colors.white, cap: colors.white, dark: colors.hull } : side, {
+      look: look.look, move: Math.max(-1, Math.min(1, way.x / 6)), blink: !still && (time + 1.7 * id) % 3.1 < .12, eyes: gone ? 'tiny' : drone.health === 1 ? 'wide' : '', flicker: still ? 0 : Math.sin(time * 40 + id), cap: !gone
+    });
+    pen.restore();
+    if (gone) return;
+    if (toward.y >= -.2) gun();
+    // Its health, and what it has picked up.
+    const top = high - 2.35;
+    for (let i = 0; i < full; i++) this.box(x - .98 + i * .68, top, .6, .26, .13, i < drone.health ? side.main : deck.shade);
+    const boosts = ['rapid', 'triple', 'shield'].filter(name => drone[name]);
+    boosts.forEach((name, i) => this.badge(name, x + (i - (boosts.length - 1) / 2) * 1, top - .55, .42));
+    if (drone.shield) {
+      pen.strokeStyle = colors.line;
+      pen.lineWidth = .08 + .09 * drone.shield;
+      this.circle(x, high - .25, 1.5, true);
+    }
+    if (drone.safe && (still || Math.sin(time * 18) > -.3 || drone.safe > .6)) {
+      pen.strokeStyle = colors.white;
+      pen.lineWidth = .1;
+      this.circle(x, high - .25, 1.55, true);
+    }
+  }
+
+  // Where you aim: a crosshair at the mouse, or dots ahead of you for a thumb.
+  sight({ drone, at }) {
+    if (this.state !== 'playing' || drone.gone) return;
+    const { pen } = this;
+    pen.strokeStyle = pen.fillStyle = colors.white;
+    if (this.touch) {
+      if (!this.sticks.aim) return;
+      const way = this.flip({ x: Math.cos(drone.angle), y: Math.sin(drone.angle) });
+      for (let i = 0; i < 4; i++) this.circle(at.x + way.x * (2.4 + i * .9), at.y - .35 + way.y * (2.4 + i * .9), .13 - .015 * i);
+      return;
+    }
+    if (!this.pointer) return;
+    const x = (this.pointer.x - this.left) / this.scale, y = (this.pointer.y - this.top) / this.scale;
+    pen.lineWidth = .15;
+    this.circle(x, y, .11);
+    pen.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      pen.moveTo(x + dx * .42, y + dy * .42);
+      pen.lineTo(x + dx * .82, y + dy * .82);
+    }
+    pen.stroke();
+  }
+
+  // Words that pop up on the map and stay inside it.
+  say({ text, at, color, large, life, higher, age }) {
+    const { pen, still } = this, place = this.flip(at), end = this.flip({ x: field.width, y: field.height }), grow = still ? 1 : age < .35 ? 1 - Math.cos(age * 20) * (1 - age / .35) ** 2 : 1, leave = still ? 1 : 1 - Math.max(0, (age - life + .18) / .18) ** 2;
+    pen.save();
+    pen.font = `700 ${large}px "Barlow Condensed", Barlow, sans-serif`;
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    const half = pen.measureText(text).width / 2;
+    pen.translate(Math.max(half + .3, Math.min(end.x - half - .3, place.x)), Math.max(large, place.y - 2.9 - higher - .6 * Math.min(1, age * 3)));
+    pen.scale(Math.max(0, grow * leave), Math.max(0, grow * leave));
+    pen.lineWidth = large * .24;
+    pen.strokeStyle = colors.screen;
+    pen.strokeText(text, 0, 0);
+    pen.fillStyle = color;
+    pen.fillText(text, 0, 0);
+    pen.restore();
+  }
+
+  cell(id) {
+    const { x, y, width, height, columns } = this.board, rows = 4 / columns;
+    return { x: x + width / columns * (id % columns), y: y + height / rows * (Math.floor(id / columns) + .5), width: width / columns };
+  }
+
+  scores() {
+    const { pen, battle: { drones } } = this, most = Math.max(...drones.map(({ score }) => score));
+    pen.textBaseline = 'middle';
+    for (const { id, score } of drones) {
+      const { x, y, width } = this.cell(id), coming = this.flights.filter(({ who }) => who === id).length, narrow = width < 84;
+      this.cap(x + 14, y + 1, 25, sides[id]);
+      pen.fillStyle = sides[id].main;
+      pen.textAlign = 'left';
+      pen.font = `600 ${narrow ? 12 : 14}px Barlow, sans-serif`;
+      pen.fillText(names[id], x + 30, y + 1);
+      pen.fillStyle = score && score === most ? colors.gold : colors.text;
+      pen.textAlign = 'right';
+      pen.font = '700 21px "Barlow Condensed", Barlow, sans-serif';
+      pen.fillText(score - coming, x + width - (narrow ? 6 : 10), y + 1);
+    }
+  }
+
+  // A cap you have picked up flies to the score.
+  flight({ cap, who, from, age }) {
+    const part = this.still ? 1 : Math.min(1, age / .5), over = part * part * (3 - 2 * part), a = this.point(from), b = this.cell(who);
+    this.cap(a.x + (b.x + 14 - a.x) * over, a.y + (b.y - a.y) * over - 40 * Math.sin(Math.PI * part), 1.55 * this.scale + (25 - 1.55 * this.scale) * over, sides[cap], -1, turn * part);
+  }
+
+  stick(side) {
+    const { pen } = this, held = this.sticks[side], from = held?.from ?? this.rest[side], x = from.x + (held?.x ?? 0) * wide, y = from.y + (held?.y ?? 0) * wide, firing = side === 'aim' && held && Math.hypot(held.x, held.y) > .6;
+    pen.lineWidth = 3;
+    pen.strokeStyle = firing ? colors.gold : held ? sides[0].main : deck.front;
+    this.circle(from.x, from.y, wide + 6, true);
+    pen.fillStyle = firing ? colors.gold : held ? sides[0].main : deck.front;
+    this.circle(x, y, 23);
+    pen.fillStyle = pen.strokeStyle = held ? colors.screen : colors.hull;
+    if (side === 'move') for (let i = 0; i < 4; i++) {
+      pen.save();
+      pen.translate(x, y);
+      pen.rotate(turn * i / 4);
+      pen.beginPath();
+      pen.moveTo(15, 0);
+      pen.lineTo(9, -5);
+      pen.lineTo(9, 5);
+      pen.fill();
+      pen.restore();
+    } else {
+      pen.lineWidth = 2.5;
+      this.circle(x, y, 7, true);
+      this.circle(x, y, 2);
+    }
+  }
+}
