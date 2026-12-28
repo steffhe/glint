@@ -1,6 +1,7 @@
 import { Talk } from './talk.js';
 import { Camera } from './camera.js';
 import { Ear } from './ear.js';
+import { results } from './found.js';
 import { openMic, Silence, trouble, troubles } from './mic.js';
 import { Pager } from './pager.js';
 import { Clock, hour } from './clock.js';
@@ -158,6 +159,7 @@ function talkOff(ended, reason) {
   if (talk !== ended) return;
   talk = null;
   wanted = false;
+  clearFound();
   see(false);
   memory.save();
   // What you made Glint forget must not come back with the last conversation.
@@ -189,8 +191,27 @@ function line(who, text, fresh) {
     text = text.trimStart();
     while (words.childElementCount > 60) words.firstElementChild.remove();
   }
-  last.textContent += text;
+  // What a search found stays below the words.
+  last.insertBefore(document.createTextNode(text), last.querySelector('.found'));
   words.scrollTop = words.scrollHeight;
+}
+
+// What a web search found goes with the answer: in the conversation while you write, and above the subtitles while you talk.
+function showFound(found) {
+  memory.searched();
+  const last = words.lastElementChild;
+  if (last?.classList.contains('glint')) {
+    last.querySelector('.found')?.remove();
+    last.append(results(found));
+    words.scrollTop = words.scrollHeight;
+  }
+  $('found').replaceChildren(results(found));
+  document.body.classList.add('searched');
+}
+
+function clearFound() {
+  document.body.classList.remove('searched');
+  $('found').replaceChildren();
 }
 
 function showSubtitles(on) {
@@ -377,6 +398,7 @@ function rest() {
 }
 
 function heard(text, fresh) {
+  if (fresh) clearFound();
   line('glint', text, fresh);
   memory.hear('glint', text);
   if (talk?.voice) return;
@@ -423,7 +445,7 @@ async function talkOn(passcode, voice = true) {
   if (!handle) memory.begin();
   forgot = false;
   const next = talk = new Talk(voiceServer, passcode, {
-    voice, handle, before: voice && ear.caught ? () => ear.take() : null, onWords: heard, onHeard: text => memory.hear('you', text), onFeeling: feel, onAction: actions,
+    voice, handle, before: voice && ear.caught ? () => ear.take() : null, onWords: heard, onHeard: text => memory.hear('you', text), onFeeling: feel, onAction: actions, onFound: showFound,
     onPause: (...how) => { if (talk === next) pause(...how); }, onEnd: reason => talkOff(next, reason),
     onSlow: () => { if (talk === next && !next.ready) showTalk('wait', asking); },
     onSilent: problem => { if (talk === next && !next.paused) showTalk('on', problem ?? 'There you are! I can hear you now', problem); }

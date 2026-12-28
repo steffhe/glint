@@ -1928,6 +1928,69 @@ def petting(page, name):
         client.detach()
 
 
+def by_search(page, name, press, gemini):
+    """What Google wants shown with an answer from the web, while you talk and while you write."""
+    snippet = """<style>.container{display:flex;align-items:center;box-sizing:border-box;min-height:48px;padding:8px 12px;border-radius:8px;
+        background:#1f1f1f;box-shadow:0 0 0 1px #ffffff26;font:14px sans-serif}.carousel{display:flex;gap:8px;overflow:auto;white-space:nowrap}
+        .chip{padding:5px 16px;border:1px solid #3c4043;border-radius:16px;background:#2c2c2c;color:#fff;text-decoration:none}</style>
+        <div class="container" onclick="window.broken = 1"><img hidden src="x:" onerror="window.broken = 1"><script>window.broken = 1</script><div class="carousel">
+        <a class="chip" href="https://www.google.com/search?q=ski">skiskyting stafett resultat</a><a class="chip" href="javascript:window.broken=1">verdenscup skiskyting</a></div></div>"""
+    links = [dict(web=dict(uri="https://example.com/1", title="nrk.no")), dict(web=dict(uri="https://example.com/2", title="vg.no")), dict(web=dict(uri="javascript:alert(1)", title="bad"))]
+    metadata = dict(searchEntryPoint=dict(renderedContent=snippet), groundingChunks=links)
+    answer = "Norge vant stafetten i går, foran Frankrike og Sverige."
+    gemini.mute = True
+    found, written = page.locator("#found .found"), page.locator("#words .glint .found")
+    def check(box):
+        expect(box.locator("> a")).to_have_text(["nrk.no", "vg.no"])
+        expect(box.locator(".chip")).to_have_count(2)
+        chip = box.locator(".chip").first
+        assert chip.get_attribute("target") == "_blank" and "noopener" in chip.get_attribute("rel")
+        assert box.locator(".chip").last.get_attribute("href") is None
+        assert page.evaluate("window.broken") is None
+        # Nothing lies on top of the link.
+        chip.click(trial=True)
+    press("#talk")
+    expect(page.locator("#talk")).to_have_text("End talk")
+    gemini.send(serverContent=dict(inputTranscription=dict(text="Hvem vant stafetten i går?")))
+    gemini.send(serverContent=dict(outputTranscription=dict(text=answer)))
+    gemini.send(serverContent=dict(groundingMetadata=metadata, turnComplete=True))
+    check(found)
+    expect(written).to_be_hidden()
+    page.wait_for_timeout(900)
+    page.screenshot(path=f"screens/{name}-search-talk.png")
+    row, line = page.locator("#found").bounding_box(), page.locator("#words").bounding_box()
+    assert row["y"] + row["height"] <= line["y"] + 1, (row, line)
+    press("#subtitles")
+    page.wait_for_timeout(900)
+    check(found)
+    page.screenshot(path=f"screens/{name}-search-silent.png")
+    press("#subtitles")
+    # The next answer has nothing to do with it.
+    gemini.send(serverContent=dict(inputTranscription=dict(text="Takk!")))
+    gemini.send(serverContent=dict(outputTranscription=dict(text="Bare hyggelig!"), turnComplete=True))
+    expect(page.locator("#found")).to_be_hidden()
+    press("#talk")
+    expect(page.locator("#talk")).to_have_text("Talk")
+    page.wait_for_timeout(300)
+    kept = json.dumps(gemini.conversations[-1], ensure_ascii=False)
+    assert "Hvem vant" in kept and "Frankrike" not in kept and "Bare hyggelig" in kept, kept
+    press("#pen")
+    page.locator("#write input").fill("Hvem vant stafetten i går?")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(400)
+    gemini.send(serverContent=dict(outputTranscription=dict(text=answer[:20])))
+    gemini.send(serverContent=dict(groundingMetadata=metadata))
+    gemini.send(serverContent=dict(outputTranscription=dict(text=answer[20:]), turnComplete=True))
+    expect(page.locator("#words .glint").last).to_contain_text(answer)
+    check(written.last)
+    page.wait_for_timeout(900)
+    page.screenshot(path=f"screens/{name}-search-write.png")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    press("#leave")
+    expect(page.locator("#write")).to_be_hidden()
+    page.wait_for_timeout(500)
+
+
 def ordering(page, name, press, gemini):
     """You choose the pages and their order. A hidden page still opens when something needs it."""
     touch = name != "desktop"
@@ -2908,6 +2971,7 @@ with sync_playwright() as pw:
             expect(page.locator("#status")).to_be_visible()
             spotify(page, name, press, gemini)
             by_voice(page, name, press, gemini)
+            by_search(page, name, press, gemini)
             ordering(page, name, press, gemini)
             settling(page, name, press, gemini)
             petting(page, name)
