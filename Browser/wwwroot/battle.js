@@ -7,7 +7,7 @@ export const loading = 1, cooling = 2.5, boosted = 5, protection = 1.5, away = 2
 export const kinds = ['rapid', 'shield', 'triple', 'repair'];
 const speed = 6.6, dash = { length: 4 * body, time: 8 * step }, pace = .2;
 export const bolt = { speed: 17, size: .2 };
-const reach = body + .55;  // How close a cap or a power-up has to be.
+const reach = body + .55, pull = 2.8;  // How close a cap or a power-up has to be, and from where a cap slides to you.
 const middle = { x: field.width / 2, y: field.height / 2 };
 export const spawns = [[2, 2], [28, 2], [2, 20], [28, 20]].map(([x, y]) => ({ x, y }));
 
@@ -65,7 +65,7 @@ export class Battle {
   changed = 0;  // Counts the crates that are gone, so that routes are found again.
 
   // Drone 0 is you. The brains steer the others, and each is called with the battle and its drone for what to do next.
-  // onEvent hears of shot, spark, hit, block, crate, dash, out, take, return, appear, power, empty and over.
+  // onEvent hears of shot, spark, hit, block, crack, crate, dash, out, take, return, appear, power, empty and over.
   constructor({ brains = [], random = Math.random, onEvent = () => { } } = {}) {
     Object.assign(this, { brains, random, onEvent });
     this.next = every;
@@ -214,7 +214,9 @@ export class Battle {
 
   crack(wall, shot) {
     this.onEvent('spark', { at: shot, owner: shot.owner });
-    if (!wall.hits || --wall.hits) return;
+    if (!wall.hits) return;
+    this.onEvent('crack', { wall, shot });
+    if (--wall.hits) return;
     this.walls = this.walls.filter(each => each !== wall);
     this.changed++;
     this.onEvent('crate', { at: { x: wall.x + wall.width / 2, y: wall.y + wall.height / 2 } });
@@ -230,8 +232,8 @@ export class Battle {
       return this.onEvent('block', { drone, by, at: shot });
     }
     drone.health--;
-    drone.vx += shot.dx * .12;
-    drone.vy += shot.dy * .12;
+    drone.vx += shot.dx * .3;
+    drone.vy += shot.dy * .3;
     drone.struck = { by: by.id, time: this.time };
     if (drone.health) return this.onEvent('hit', { drone, by, at: shot });
     by.outs++;
@@ -252,18 +254,25 @@ export class Battle {
   }
 
   collect() {
+    const nearest = (at, within) => this.drones.filter(each => !each.gone && far(each, at) < within).sort((a, b) => far(a, at) - far(b, at))[0];
     for (const cap of this.caps) {
       cap.age += step;
       cap.x += cap.dx * step;
       cap.y += cap.dy * step;
       cap.dx *= Math.exp(-5 * step);
       cap.dy *= Math.exp(-5 * step);
+      // The last bit it comes by itself, faster the nearer you are.
+      const near = cap.age > landing && nearest(cap, pull), gap = near && far(near, cap);
+      if (gap > .1) {
+        const slide = (1 - gap / (pull + .4)) * 9 * step / gap;
+        cap.x += (near.x - cap.x) * slide;
+        cap.y += (near.y - cap.y) * slide;
+      }
       this.keep(cap, .5);
     }
-    const nearest = at => this.drones.filter(each => !each.gone && far(each, at) < reach).sort((a, b) => far(a, at) - far(b, at))[0];
     this.caps = this.caps.filter(cap => {
       // It has to land first.
-      const drone = this.winner === null && cap.age > landing && nearest(cap);
+      const drone = this.winner === null && cap.age > landing && nearest(cap, reach);
       if (!drone) return true;
       drone.score++;
       if (drone.score === goal) this.winner = drone.id;
@@ -279,7 +288,7 @@ export class Battle {
         this.onEvent('appear', this.power);
       }
     }
-    const lucky = this.power && nearest(this.power);
+    const lucky = this.power && nearest(this.power, reach);
     if (!lucky) return;
     const { kind } = this.power;
     this.power = null;

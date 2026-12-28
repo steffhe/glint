@@ -107,9 +107,10 @@ test('three hits knock the cap off, and whoever picks it up gets one point', () 
   assert.equal(you.outs, 1);
   assert.deepEqual([you.score, battle.caps.length], [0, 1]);
   // Someone else is nearer.
-  const thief = put(2, 25, 14);
+  const thief = put(2, 27, 14);
   Object.assign(battle.caps[0], { x: 25, y: 14, dx: 0, dy: 0 });
   run(battle, .6);
+  // It slides the last bit by itself.
   assert.deepEqual([you.score, thief.score, battle.caps.length], [0, 1, 0]);
   assert.equal(heard.filter(({ kind }) => kind === 'take').length, 1);
 });

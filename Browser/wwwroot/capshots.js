@@ -63,7 +63,7 @@ export class Capshots extends Painter {
     };
     this.battle = new BattleView(root, {
       shown: () => this.mode === 'arena' && shown(), seat: this.seat, onFeel, onLook, onWin, onPlace, onState: () => this.battle && this.tellAll(),
-      onSound: name => { if (this.audible) onSound(name); }
+      onSound: (...what) => { if (this.audible) onSound(...what); }
     });
     this.start.onclick = () => this.battle.begin();
     for (const button of this.modes) button.onclick = () => this.choose(button.dataset.mode);
@@ -151,7 +151,8 @@ export class Capshots extends Painter {
       this.splash(at, loser.cap, 8);
       this.splash(at, loser.dark, 5);
       this.splash(at, colors.white, 5);
-      this.splash(at, colors.gold, 10, true);
+      this.splash(at, colors.gold, 20, true);
+      this.splash(at, colors.white, 6, true);
       this.caps.push({ at: { x: at.x, y: at.y - .2 * large }, who, slot: arena.score[who] - 1, age: 0 });
       this.rings.push({ at, color: colors.gold, age: 0 });
       this.stamp = 0;

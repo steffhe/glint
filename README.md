@@ -125,6 +125,8 @@ You meet Glint, Zip and Chip on **Orbital Yard**, a small map that is always in 
 | Dash | Space | The button between or above your thumbs |
 | Pause | Escape | The pause button |
 
+A cap slides the last bit towards whoever is near. The crosshair snaps together in gold when you hit someone, and the edge of the map lights up red where a hit on you came from.
+
 The ring around your drone shows your ten shots, and the thin one your dash. An empty gun loads in a second. Containers stop shots, and a crate breaks after four. Every 15 seconds the middle offers rapid fire, a shield, triple shots or a repair. If you lose your cap, you are back two seconds later, and protected until you fire.
 
 Glint keeps its distance and takes cover when it is hurt. Zip rushes at you. Chip goes for those who are busy with someone else, and steals caps. They play by your rules, need a clear line to shoot, and need a moment to react. With touch, your aim is pulled a little towards a drone you nearly point at.

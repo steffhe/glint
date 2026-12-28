@@ -1370,7 +1370,7 @@ function connect() {
   capshots = new Capshots($('capshots'), {
     // The round stops while something else has the screen.
     shown: () => pager?.page === arena && pager.position === pager.target && !night && !choosing() && !document.hidden && !document.querySelector('dialog[open]'),
-    onFeel: feeling => play(arena, feeling), onSound: name => { if (!talk?.voice && !mic) sound(name); },
+    onFeel: feeling => play(arena, feeling), onSound: (...what) => { if (!talk?.voice && !mic) sound(...what); },
     onWin: () => celebrate(() => pager.page === arena ? { ...centre((capshots.mode === 'arena' ? capshots.battle.zone : capshots.button).getBoundingClientRect()), size: 24 } : null),
     onPlace: () => pager?.draw(), onHint: () => { if (pager?.page === arena && $('hint').classList.contains('resting')) say(); },
     // Its eyes follow the round, until there is none.

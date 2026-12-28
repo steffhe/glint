@@ -1428,6 +1428,8 @@ def battle(page, name, press, touch):
     expect(page.locator("body")).to_have_class(re.compile("battling"))
     expect(page.locator("header")).to_be_hidden()
     page.wait_for_timeout(300)
+    # Three, two, one.
+    page.wait_for_timeout(1900)
     # The whole window is the game's, and nothing has to scroll.
     box = field.bounding_box()
     assert box["height"] >= page.viewport_size["height"] - 1, box

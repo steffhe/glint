@@ -1,15 +1,15 @@
 // Draws and steers Capshots Arena, whose rules are in battle.js. The whole map is always in sight: on an upright phone it
 // lies on its side, so that it gets as large as it can. Flat colours only, as everywhere in Glint.
 import { Battle, bend, bolt, brain, cooling, every, field, full, goal, landing, loading, magazine, protection, spawns, step, styles } from './battle.js';
-import { Painter, colors, pick, sides } from './paint.js';
+import { Painter, colors, sides } from './paint.js';
 
 const key = 'glint-arena', turn = 2 * Math.PI;
 const names = ['You', 'Glint', 'Zip', 'Chip'];
 const labels = { rapid: 'Rapid fire', shield: 'Shield', triple: 'Triple shot', repair: 'Repair' };
 const deck = { floor: '#3f4d63', tile: '#445369', shade: '#334057', roof: '#8493aa', front: '#56657d', rib: '#75849b', crate: '#c08b4a', lid: '#dba860', board: '#8d6130', bolts: { rapid: '#ffcc4d', shield: '#5fe3e0', triple: '#c79bff', repair: '#ff7c98' } };
-const rim = .8, size = 6.2, freeze = .06, quake = .25, encore = 1.5;
+const rim = .8, size = 6.2, freeze = .06, quake = .25, encore = 2.2;
+const lead = .6, slow = .3, linger = .3, finale = .3;  // Seconds for each number at the start, and how slow a capshot of yours is, for how long, and the last cap.
 const wide = 48;  // How far a thumb goes on a stick, in pixels.
-const lines = { start: ['Four caps, one floor', 'Watch your cap!', 'Caps on? Go!'] };
 // What a power-up looks like, about one wide.
 const marks = {
   rapid: new Path2D('M.12-.5L-.32.08H-.04L-.12.5L.32-.1H.04Z'),
@@ -53,8 +53,9 @@ export class BattleView extends Painter {
     this.battle = new Battle({ brains: [styles.glint, styles.zip, styles.chip].map(brain), onEvent: (...event) => this.happen(...event) });
     // Nobody is hit before they have seen where they are.
     for (const drone of this.battle.drones) drone.safe = protection;
-    this.looks = this.battle.drones.map(() => ({ squash: 0, born: -9, fell: -9, look: 1, recoil: 9, flash: 9 }));
-    Object.assign(this, { drops: [], rings: [], notes: [], flights: [], extra: 0, hold: 0, shake: 9 });
+    this.looks = this.battle.drones.map(() => ({ squash: 0, born: -9, fell: -9, look: 1, recoil: 9, flash: 9, lean: 0 }));
+    this.jolts = new WeakMap();
+    Object.assign(this, { drops: [], rings: [], notes: [], flights: [], ghosts: [], alarms: [], extra: 0, hold: 0, shake: 9, slowed: 0, landed: 9, row: 0, count: 0, zoom: 0, last: null });
   }
 
   begin() {
@@ -62,7 +63,8 @@ export class BattleView extends Painter {
     if (this.state !== 'paused') {
       this.fresh();
       this.onFeel('ready');
-      this.note(pick(lines.start), { x: field.width / 2, y: field.height / 2 }, colors.gold, 1.5, 1.6);
+      this.count = 3 * lead;
+      this.said = 4;
     }
     this.go('playing');
   }
@@ -205,20 +207,25 @@ export class BattleView extends Painter {
     return Math.abs(near) < .24 ? angle + near * .75 : angle;
   }
 
-  happen(kind, { drone, by, at, cap, kind: what }) {
+  happen(kind, { drone, by, at, cap, wall, shot, kind: what }) {
     const { looks, battle } = this, yours = drone?.id === 0 || by?.id === 0, sound = name => this.onSound(name);
     const look = drone && looks[drone.id];
+    if (by?.id === 0) this.landed = 0;
     if (kind === 'shot') {
       look.recoil = 0;
       sound(yours ? 'bolt' : 'boltFar');
     } else if (kind === 'spark') this.splash(at, colors.white, 3, .5);
     else if (kind === 'hit') {
       Object.assign(look, { squash: 1, flash: 0 });
-      this.splash(at, sides[drone.id].main, 5);
+      this.splash(at, sides[drone.id].main, 6);
       if (yours) sound(drone.id ? 'tick' : 'graze');
+      if (!drone.id) this.alarm(by);
     } else if (kind === 'block') {
       this.rings.push({ at: drone, color: colors.line, age: 0, wide: 1.2 });
       if (yours) sound('block');
+    } else if (kind === 'crack') {
+      this.jolts.set(wall, { x: Math.sign(Math.round(shot.dx)) * .16, y: Math.sign(Math.round(shot.dy)) * .16, at: this.time });
+      this.splash(shot, deck.lid, 3, .6);
     } else if (kind === 'crate') {
       this.splash(at, deck.lid, 9);
       this.splash(at, deck.board, 6);
@@ -232,11 +239,18 @@ export class BattleView extends Painter {
       look.fell = this.time;
       this.splash(drone, side.cap, 9);
       this.splash(drone, colors.white, 5);
-      this.splash(drone, colors.gold, 9, 1.2, true);
+      this.stars(drone, yours ? 30 : 16);
       this.rings.push({ at: { x: drone.x, y: drone.y }, color: colors.gold, age: 0, wide: 2.6 });
       this.note('CAPSHOT!', drone, colors.gold, yours ? 1.9 : 1.05, yours ? 1 : .8);
       if (yours) {
-        this.hold = this.still ? 0 : freeze;
+        if (!this.still) {
+          this.hold = freeze;
+          if (drone.id) this.slowed = linger;
+        }
+        if (!drone.id) {
+          this.row = 0;
+          this.alarm(by);
+        }
         this.shake = 0;
         navigator.vibrate?.(drone.id ? 45 : [70, 50, 70]);
         sound(drone.id ? 'capshot' : 'capLost');
@@ -248,7 +262,7 @@ export class BattleView extends Painter {
     } else if (kind === 'take') {
       this.flights.push({ cap: cap.owner, who: drone.id, from: { x: cap.x, y: cap.y }, age: 0 });
       this.note('+1', { x: drone.x, y: drone.y }, sides[drone.id].main, 1.3, .8, 1.5);
-      sound(yours ? 'grab' : 'grabFar');
+      yours ? sound('grab', this.row++) : sound('grabFar');
       if (drone.id === 1) this.onFeel('pleased');
       if (drone.score === goal - 1) this.note('Match point!', { x: field.width / 2, y: field.height / 2 - 2 }, sides[drone.id].main, 1.4, 1.3);
       this.onState();
@@ -271,6 +285,12 @@ export class BattleView extends Painter {
     }
     localStorage.setItem(key, JSON.stringify(saved));
     this.remains = encore;
+    this.last = { x: this.battle.drones[winner].x, y: this.battle.drones[winner].y };
+    // Only the winner from here on.
+    Object.assign(this, { notes: [], rings: [], drops: [], alarms: [] });
+    this.stars(this.last, 44, 2);
+    this.note(won ? 'You won!' : `${names[winner]} won!`, this.last, sides[winner].main, 1.8, 9, .5);
+    if (won) navigator.vibrate?.([60, 70, 160]);
     this.onFeel(winner === 1 ? 'won' : won ? 'lost' : 'shocked');
     this.go('encore');
   }
@@ -309,6 +329,23 @@ export class BattleView extends Painter {
     }
   }
 
+  // A capshot throws gold and white stars far around, and some of them stay a moment.
+  stars(at, amount, away = .3) {
+    if (this.still) return;
+    for (let i = 0; i < amount; i++) {
+      const angle = turn * (i + Math.random()) / amount, speed = 4 + 15 * Math.random() ** 1.5;
+      this.drops.push({ x: at.x + Math.cos(angle) * away, y: at.y - .4 + Math.sin(angle) * away, dx: Math.cos(angle) * speed, dy: Math.sin(angle) * speed, size: .12 + .24 * Math.random() ** 2, age: 0, life: .5 + .7 * Math.random(), color: i % 4 ? colors.gold : colors.white, star: true });
+    }
+  }
+
+  // The edge of the map lights up on the side where it came from.
+  alarm(by) {
+    navigator.vibrate?.(25);
+    const you = this.battle.drones[0], x = by.x - you.x, y = by.y - you.y;
+    const reach = Math.min(x ? ((x > 0 ? field.width : 0) - you.x) / x : Infinity, y ? ((y > 0 ? field.height : 0) - you.y) / y : Infinity);
+    if (Number.isFinite(reach)) this.alarms.push({ at: { x: you.x + x * reach, y: you.y + y * reach }, age: 0, life: .6 });
+  }
+
   note(text, at, color, large, life, higher = 0) { this.notes.push({ text, at: { x: at.x, y: at.y }, color, large, life, higher, age: 0 }); }
 
   // Where the map, the scores, the sticks and Glint's face go.
@@ -339,7 +376,7 @@ export class BattleView extends Painter {
     // The dash button is between the sticks, or above the right one.
     this.jump.style.left = `${upright ? width / 2 : this.rest.aim.x}px`;
     this.jump.style.top = `${upright ? height - 76 : height - 172}px`;
-    this.drawn = null;
+    this.drawn = false;
     this.onPlace();
     this.draw();
   }
@@ -352,9 +389,11 @@ export class BattleView extends Painter {
     if (this.root.style.visibility === 'hidden' || !shown && this.state !== 'encore') return;
     const held = Math.min(this.hold, dt);
     this.hold -= held;
-    const world = dt - held;
+    this.slowed = Math.max(0, this.slowed - dt);
+    const world = (dt - held) * (still ? 1 : this.state === 'encore' ? finale : this.slowed ? slow : 1);
     this.time += world;
-    if (this.state === 'playing') {
+    if (this.state === 'playing' && this.count > 0) this.ready(dt);
+    else if (this.state === 'playing') {
       for (this.extra += world; this.extra >= step && this.state === 'playing'; this.extra -= step) {
         this.steer();
         this.battle.tick();
@@ -362,28 +401,48 @@ export class BattleView extends Painter {
       this.watch();
     } else if (this.state === 'encore' && (this.remains -= dt) <= 0) {
       const { winner } = this.battle;
+      this.notes = [];
       this.go('over');
       this.onSound(winner ? 'lost' : 'won');
       this.onLook(null);
       if (!winner) this.onWin();
     }
     this.shake += dt;
-    for (const each of this.looks) {
+    this.landed += dt;
+    this.zoom += ((this.state === 'encore' && !still ? 1 : 0) - this.zoom) * (1 - Math.exp(-dt * 6));
+    this.looks.forEach((each, id) => {
+      const drone = this.battle.drones[id], way = this.flip({ x: drone.vx, y: drone.vy });
+      each.lean += (way.x - each.lean) * (1 - Math.exp(-11 * world));
+      // A dash leaves its colour behind.
+      if (drone.rush && !still && world) this.ghosts.push({ x: drone.x, y: drone.y, color: sides[id].main, age: 0, life: .3 });
       each.squash = Math.max(0, each.squash - 4 * world);
       each.recoil += world;
       each.flash += world;
-    }
+    });
     for (const drop of this.drops) {
       drop.x += drop.dx * world;
       drop.y += drop.dy * world;
       drop.dx *= Math.exp(-3 * world);
       drop.dy *= Math.exp(-3 * world);
     }
-    for (const list of ['drops', 'rings', 'notes', 'flights']) {
-      for (const each of this[list]) each.age += world;
+    for (const list of ['drops', 'rings', 'notes', 'flights', 'ghosts', 'alarms']) {
+      for (const each of this[list]) each.age += list === 'flights' ? dt : world;
       this[list] = this[list].filter(({ age, life = .5 }) => age < life);
     }
     this.draw();
+  }
+
+  // Three, two, one. Nobody moves yet, so that you can find your drone.
+  ready(dt) {
+    this.count = Math.max(0, this.count - dt);
+    const left = Math.ceil(this.count / lead), middle = { x: field.width / 2, y: field.height / 2 + (this.turned ? 0 : 3) };
+    if (left < this.said) {
+      this.said = left;
+      this.notes = [];
+      this.note(left ? String(left) : 'Go!', this.turned ? { x: middle.x + 3, y: middle.y } : middle, left ? colors.text : colors.gold, 5, left ? lead : .5);
+      this.onSound(left ? 'count' : 'go');
+    }
+    if (!this.count) this.wish = false;
   }
 
   // Glint follows its own drone, and now and then yours.
@@ -396,14 +455,29 @@ export class BattleView extends Painter {
     const { pen, sharp, battle, scale, still } = this;
     if (!scale) return;
     const shake = still ? 0 : .22 * scale * Math.max(0, 1 - this.shake / quake) ** 2;
-    this.stage();
+    // For the last cap, the map comes closer around the winner, inside its own frame.
+    const home = { left: this.left, top: this.top, scale }, close = this.last && this.zoom > .002 ? 1 + .7 * this.zoom : 1;
+    if (close > 1) {
+      const at = this.point(this.last), end = this.flip({ x: field.width, y: field.height });
+      const place = (middle, from, long) => Math.max(from + long * (1 - close), Math.min(from, from + long / 2 - (middle - from) * close));
+      Object.assign(this, { scale: scale * close, left: place(at.x, home.left, end.x * scale), top: place(at.y, home.top, end.y * scale), drawn: false });
+    }
+    this.stage(home);
     pen.setTransform(1, 0, 0, 1, 0, 0);
     pen.clearRect(0, 0, this.canvas.width, this.canvas.height);
     const x = shake * Math.sin(this.shake * 95), y = shake * Math.cos(this.shake * 80);
     pen.drawImage(this.floor, x * sharp, y * sharp);
-    pen.setTransform(sharp * scale, 0, 0, sharp * scale, (this.left + x) * sharp, (this.top + y) * sharp);
+    pen.save();
+    if (close > 1) this.frame(home);
+    pen.setTransform(sharp * this.scale, 0, 0, sharp * this.scale, (this.left + x) * sharp, (this.top + y) * sharp);
     pen.lineCap = pen.lineJoin = 'round';
     this.pad();
+    for (const wall of battle.walls) if (wall.hits) this.crate(wall);
+    for (const each of this.alarms) this.warn(each);
+    for (const { x, y, color, age, life } of this.ghosts) {
+      const at = this.flip({ x, y });
+      this.tint(at.x, at.y - .35, .85 * (1 - age / life), color, .5);
+    }
     // A little between two steps, so that everything glides on fast screens too.
     const part = this.state === 'playing' ? this.extra / step : 1, between = each => this.flip({ x: each.before.x + (each.x - each.before.x) * part, y: each.before.y + (each.y - each.before.y) * part });
     for (const cap of battle.caps) this.floorCap(cap);
@@ -425,10 +499,55 @@ export class BattleView extends Painter {
     }
     this.sight(order.find(({ drone }) => !drone.id));
     for (const each of this.notes) this.say(each);
+    pen.restore();
+    if (close > 1) Object.assign(this, home, { drawn: false });
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
     this.scores();
     for (const each of this.flights) this.flight(each);
     if (this.touch && this.state === 'playing') for (const side of ['move', 'aim']) this.stick(side);
+  }
+
+  // Nothing outside the deck's place, for when it comes closer.
+  frame({ left, top, scale }) {
+    const { pen, sharp } = this, { x, y } = this.flip({ x: field.width, y: field.height });
+    pen.setTransform(sharp * scale, 0, 0, sharp * scale, left * sharp, top * sharp);
+    pen.beginPath();
+    pen.roundRect(-.22, -.22, x + .44, y + .44, 1.2);
+    pen.clip();
+  }
+
+  // The part of the edge that a hit came from.
+  warn({ at, age, life }) {
+    const { pen } = this, { x, y } = this.flip(at), { x: across, y: down } = this.flip({ x: field.width, y: field.height }), left = 1 - (age / life) ** 2;
+    pen.save();
+    pen.beginPath();
+    pen.arc(x, y, 5.5 * left, 0, turn);
+    pen.clip();
+    pen.beginPath();
+    pen.roundRect(-rim, -rim, across + 2 * rim, down + 2 * rim, 1.7);
+    pen.roundRect(-.12, -.12, across + .24, down + .24, 1.1);
+    pen.fillStyle = colors.danger;
+    pen.fill('evenodd');
+    pen.restore();
+  }
+
+  // It jumps a little away from every shot, and cracks more.
+  crate(wall) {
+    const { pen } = this, jolt = this.jolts.get(wall), age = jolt ? (this.time - jolt.at) / .2 : 1, part = age < 1 && !this.still ? Math.sin(Math.PI * age) : 0;
+    const { x, y } = this.flip({ x: wall.x + (jolt?.x ?? 0) * part, y: wall.y + (jolt?.y ?? 0) * part }), { x: width, y: height } = this.flip({ x: wall.width, y: wall.height });
+    this.box(x + .22, y + .3, width, height, .3, deck.shade);
+    this.box(x + .05, y + .05, width - .1, height - .1, .22, deck.board);
+    this.box(x + .05, y + .05, width - .1, height - .42, .22, deck.crate);
+    this.box(x + .22, y + .2, width - .44, height - .74, .12, deck.lid);
+    pen.strokeStyle = deck.board;
+    pen.lineWidth = .1;
+    for (const [a, b, c, d] of [[.3, .25, .7, .75], [1.2, .2, .8, .6], [.35, 1.05, .8, .7]].slice(0, 4 - wall.hits)) {
+      pen.beginPath();
+      pen.moveTo(x + a, y + b);
+      pen.lineTo(x + (a + c) / 2 + .1, y + (b + d) / 2 - .06);
+      pen.lineTo(x + c, y + d);
+      pen.stroke();
+    }
   }
 
   // A spot of colour on the floor.
@@ -440,11 +559,10 @@ export class BattleView extends Painter {
     pen.globalAlpha = 1;
   }
 
-  // What stays: space, the deck and its walls. They are drawn once, and again when a crate is hit.
-  stage() {
-    const state = this.battle.walls.map(({ hits }) => hits).join();
-    if (this.drawn === state) return;
-    this.drawn = state;
+  // What stays: space, the deck and its containers. They are drawn only once.
+  stage(home) {
+    if (this.drawn) return;
+    this.drawn = true;
     const { sharp, scale } = this, front = this.pen, pen = this.floor.getContext('2d');
     this.pen = pen;
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
@@ -456,11 +574,14 @@ export class BattleView extends Painter {
       // Not in Glint's face.
       if (x < face.x || y < face.y || x > face.x + face.width || y > face.y + face.height) this.circle(x, y, .5 + .8 * (i * .37 % 1));
     }
-    pen.setTransform(sharp * scale, 0, 0, sharp * scale, this.left * sharp, this.top * sharp);
+    pen.save();
+    pen.setTransform(sharp * home.scale, 0, 0, sharp * home.scale, home.left * sharp, home.top * sharp);
     const { x: across, y: down } = this.flip({ x: field.width, y: field.height });
     // The hull, its line of light and the deck in large plates.
     this.box(-rim, -rim, across + 2 * rim, down + 2 * rim, 1.7, colors.hull);
     this.box(-.42, -.42, across + .84, down + .84, 1.35, colors.line);
+    if (home.scale !== scale) this.frame(home);
+    pen.setTransform(sharp * scale, 0, 0, sharp * scale, this.left * sharp, this.top * sharp);
     this.box(-.22, -.22, across + .44, down + .44, 1.2, deck.floor);
     pen.save();
     pen.beginPath();
@@ -473,37 +594,21 @@ export class BattleView extends Painter {
       const at = this.flip(each);
       this.tint(at.x, at.y, 1.3, sides[id].cap, .28);
     });
-    const walls = this.battle.walls.map(wall => {
+    const walls = this.battle.walls.filter(({ hits }) => !hits).map(wall => {
       const { x, y } = this.flip(wall), size = this.flip({ x: wall.width, y: wall.height });
       return { ...wall, x, y, width: size.x, height: size.y };
     });
     // Their flat shadows first, so that they never fall on another wall.
     for (const { x, y, width, height } of walls) this.box(x + .22, y + .3, width, height, .3, deck.shade);
-    for (const wall of walls) if (!wall.hits) this.box(wall.x, wall.y, wall.width, wall.height, .3, deck.front);
-    for (const wall of walls) if (!wall.hits) this.box(wall.x, wall.y, wall.width, wall.height - .42, .3, deck.roof);
-    for (const { x, y, width, height, hits } of walls) {
-      if (hits) {
-        this.box(x + .05, y + .05, width - .1, height - .1, .22, deck.board);
-        this.box(x + .05, y + .05, width - .1, height - .42, .22, deck.crate);
-        this.box(x + .22, y + .2, width - .44, height - .74, .12, deck.lid);
-        // It cracks a little more with every hit.
-        pen.strokeStyle = deck.board;
-        pen.lineWidth = .1;
-        const cracks = [[.3, .25, .7, .75], [1.2, .2, .8, .6], [.35, 1.05, .8, .7]].slice(0, 4 - hits);
-        for (const [a, b, c, d] of cracks) {
-          pen.beginPath();
-          pen.moveTo(x + a, y + b);
-          pen.lineTo(x + (a + c) / 2 + .1, y + (b + d) / 2 - .06);
-          pen.lineTo(x + c, y + d);
-          pen.stroke();
-        }
-        continue;
-      }
+    for (const wall of walls) this.box(wall.x, wall.y, wall.width, wall.height, .3, deck.front);
+    for (const wall of walls) this.box(wall.x, wall.y, wall.width, wall.height - .42, .3, deck.roof);
+    for (const { x, y, width, height } of walls) {
       // Ribs along a container, and a strip of light on its front.
       const long = width > height;
       for (let at = .7; at < (long ? width : height - .6) - .4; at += .62) long ? this.box(x + at, y + .3, .16, height - 1.02, .08, deck.rib) : this.box(x + .3, y + at - .2, width - .6, .16, .08, deck.rib);
       this.box(x + .3, y + height - .27, width - .6, .1, .05, colors.line);
     }
+    pen.restore();
     this.pen = front;
   }
 
@@ -540,7 +645,7 @@ export class BattleView extends Painter {
 
   // A cap that waits for someone. The gold spot makes it easy to find.
   floorCap(cap) {
-    const { pen, still, time } = this, { x, y } = this.flip(cap), up = Math.max(0, 1 - cap.age / landing), high = still ? 0 : 1.6 * Math.sin(Math.PI * Math.min(1, cap.age / landing)) + (up ? 0 : .1 * Math.sin(time * 5));
+    const { pen, still, time } = this, { x, y } = this.flip(cap), up = Math.max(0, 1 - cap.age / landing), high = still ? 0 : 3 * Math.sin(Math.PI * Math.min(1, cap.age / landing)) + (up ? 0 : .1 * Math.sin(time * 5));
     pen.fillStyle = deck.shade;
     pen.beginPath();
     pen.ellipse(x, y + .3, .75, .35, 0, 0, turn);
@@ -548,7 +653,7 @@ export class BattleView extends Painter {
     if (!up) {
       this.tint(x, y, 1.15 + (still ? 0 : .1 * Math.sin(time * 5)), colors.gold, .38);
     }
-    this.cap(x, y - high, 1.55, sides[cap.owner], -1, still ? 0 : up * up * 7);
+    this.cap(x, y - high, 1.55, sides[cap.owner], -1, still ? 0 : up * up * 13);
   }
 
   // On the floor under a drone: its shadow, and around yours the shots you have left and your dash.
@@ -562,6 +667,8 @@ export class BattleView extends Painter {
     if (drone.shield) this.tint(x, y - .5, 1.25 + .2 * drone.shield, colors.line, .45);
     if (drone.safe && (this.still || Math.sin(this.time * 18) > -.3 || drone.safe > .6)) this.tint(x, y - .5, 1.5, colors.white, .32);
     if (drone.id) return;
+    // At the start, this is the one to look for.
+    if (this.count > 0) this.tint(x, y - .3, 2.3 + (this.still ? 0 : .35 * Math.sin(this.time * 9)), sides[0].main, .4);
     const share = drone.load ? 1 - drone.load / loading : 1, left = drone.load ? magazine * share : drone.ammo, piece = turn / magazine;
     pen.lineWidth = .17;
     for (let i = 0; i < magazine; i++) {
@@ -618,7 +725,15 @@ export class BattleView extends Painter {
     if (gone) pen.rotate(down * down * 2.4);
     const large = size * grown * (gone ? 1 - down ** 3 : 1);
     pen.scale(large * (1 + wide), large * (1 - wide));
-    if (!gone) pen.rotate(.02 * way.x);
+    if (!gone) pen.rotate(.045 * look.lean);
+    // Long along the dash.
+    const rush = still || gone ? 0 : Math.max(0, 1 - (time - (look.dashed ?? -9)) / .24);
+    if (rush && (way.x || way.y)) {
+      const along = Math.atan2(way.y, way.x);
+      pen.rotate(along);
+      pen.scale(1 + .4 * rush, 1 - .25 * rush);
+      pen.rotate(-along);
+    }
     this.body(look.flash < .07 ? { ...side, main: colors.white, cap: colors.white, dark: colors.hull } : side, {
       look: look.look, move: Math.max(-1, Math.min(1, way.x / 6)), blink: !still && (time + 1.7 * id) % 3.1 < .12, eyes: gone ? 'tiny' : drone.health === 1 ? 'wide' : '', flicker: still ? 0 : Math.sin(time * 40 + id), cap: !gone
     });
@@ -635,22 +750,23 @@ export class BattleView extends Painter {
   // Where you aim: a crosshair at the mouse, or dots ahead of you for a thumb.
   sight({ drone, at }) {
     if (this.state !== 'playing' || drone.gone) return;
-    const { pen } = this;
-    pen.strokeStyle = pen.fillStyle = colors.white;
+    // It snaps together in gold when a shot of yours lands.
+    const { pen } = this, hit = this.landed < .16, near = hit ? .24 : .42;
+    pen.strokeStyle = pen.fillStyle = hit ? colors.gold : colors.white;
     if (this.touch) {
       if (!this.sticks.aim) return;
       const way = this.flip({ x: Math.cos(drone.angle), y: Math.sin(drone.angle) });
-      for (let i = 0; i < 4; i++) this.circle(at.x + way.x * (2.4 + i * .9), at.y - .35 + way.y * (2.4 + i * .9), .13 - .015 * i);
+      for (let i = 0; i < 4; i++) this.circle(at.x + way.x * (2.4 + i * .9), at.y - .35 + way.y * (2.4 + i * .9), .13 - .015 * i + (hit ? .06 : 0));
       return;
     }
     if (!this.pointer) return;
     const x = (this.pointer.x - this.left) / this.scale, y = (this.pointer.y - this.top) / this.scale;
-    pen.lineWidth = .15;
+    pen.lineWidth = hit ? .2 : .15;
     this.circle(x, y, .11);
     pen.beginPath();
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      pen.moveTo(x + dx * .42, y + dy * .42);
-      pen.lineTo(x + dx * .82, y + dy * .82);
+      pen.moveTo(x + dx * near, y + dy * near);
+      pen.lineTo(x + dx * (near + .4), y + dy * (near + .4));
     }
     pen.stroke();
   }
@@ -662,8 +778,9 @@ export class BattleView extends Painter {
     pen.font = `700 ${large}px "Barlow Condensed", Barlow, sans-serif`;
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
-    const half = pen.measureText(text).width / 2;
-    pen.translate(Math.max(half + .3, Math.min(end.x - half - .3, place.x)), Math.max(large, place.y - 2.9 - higher - .6 * Math.min(1, age * 3)));
+    // Above the drone, or below it at the top of the map.
+    const half = pen.measureText(text).width / 2, over = place.y - 2.9 - higher, high = over < large * .6 ? place.y + 2.2 + higher + large / 2 : over;
+    pen.translate(Math.max(half + .3, Math.min(end.x - half - .3, place.x)), high - .6 * Math.min(1, age * 3));
     pen.scale(Math.max(0, grow * leave), Math.max(0, grow * leave));
     pen.fillStyle = color;
     pen.fillText(text, 0, 0);
