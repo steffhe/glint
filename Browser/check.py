@@ -699,13 +699,15 @@ def swipe(page, direction, touch, vertical=False):
         steps = [(x + direction * box["width"] * .4 * i / 8, y + i) for i in range(9)]
     if touch:
         client = page.context.new_cdp_session(page)
-        send = lambda kind, *at: client.send("Input.dispatchTouchEvent", dict(
-            type=kind, touchPoints=[dict(x=px, y=py) for px, py in at]))
-        send("touchStart", steps[0])
-        for step in steps[1:]:
-            send("touchMove", step)
+        # A slow machine takes longer to send them, but the finger is just as quick.
+        start = time.time()
+        send = lambda kind, after, *at: client.send("Input.dispatchTouchEvent", dict(
+            type=kind, timestamp=start + after * .03, touchPoints=[dict(x=px, y=py) for px, py in at]))
+        send("touchStart", 0, steps[0])
+        for index, step in enumerate(steps[1:], 1):
+            send("touchMove", index, step)
             page.wait_for_timeout(16)
-        send("touchEnd")
+        send("touchEnd", len(steps))
         client.detach()
     else:
         page.mouse.move(*steps[0])
