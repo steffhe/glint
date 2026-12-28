@@ -146,7 +146,7 @@ const actions = [
             'memory: what you know about the person. conversations: what you have talked about before. ' +
             'reminders: everything they will be reminded of. notes: what they asked you to write down. ' +
             'chess: the game they play against you. Moves are made by touch only. ' +
-            'capshots: a quick shooting game they play against you, by touch only.',
+            'capshots: two quick shooting games, the Duel against you and the Arena against you, Zip and Chip, which they play by hand.',
         },
         date: { type: 'STRING', description: 'Only for events: the first day to list, as YYYY-MM-DD. Leave it out for today.' },
       },

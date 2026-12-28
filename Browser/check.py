@@ -1385,7 +1385,7 @@ def capshots(page, name, press, touch):
     expect(line).to_have_text("Capshots")
     page.wait_for_timeout(600)
     assert page.evaluate("""() => { const stage = document.getElementById('stage').getBoundingClientRect();
-        return [...document.querySelectorAll('#capshots > *')].every(each => { const box = each.getBoundingClientRect();
+        return [...document.querySelectorAll('#capshots > :not([hidden])')].every(each => { const box = each.getBoundingClientRect();
             return box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1 && box.left >= 0 && box.right <= innerWidth; }); }""")
     page.screenshot(path=f"screens/{name}-capshots.png")
     press("#capshots .arena")
@@ -1410,6 +1410,74 @@ def capshots(page, name, press, touch):
     page.screenshot(path=f"screens/{name}-capshots-winner.png")
     expect(line).to_have_text("Glint won")
     assert page.evaluate("JSON.parse(localStorage['glint-capshots'])") == dict(streak=0, best=0)
+
+
+def battle(page, name, press, touch):
+    """The other game on the page: move, shoot, dash and pause in the Arena, and play until somebody has seven caps."""
+    line, field = page.locator("#capshots p"), page.locator("#capshots .field")
+    page.evaluate("localStorage.removeItem('glint-arena')")
+    press("#capshots [data-mode=arena]")
+    expect(line).to_have_text("Arena")
+    expect(page.locator("#capshots .arena")).to_be_hidden()
+    page.wait_for_timeout(400)
+    inside = """() => { const box = document.querySelector('#capshots .side').getBoundingClientRect(), stage = document.getElementById('stage').getBoundingClientRect();
+        return box.top >= stage.top && box.bottom <= stage.bottom && box.left >= 0 && box.right <= innerWidth; }"""
+    assert page.evaluate(inside)
+    page.screenshot(path=f"screens/{name}-arena.png")
+    press("#capshots .play")
+    expect(page.locator("body")).to_have_class(re.compile("battling"))
+    expect(page.locator("header")).to_be_hidden()
+    page.wait_for_timeout(300)
+    # Three, two, one.
+    page.wait_for_timeout(1900)
+    # The whole window is the game's, and nothing has to scroll.
+    box = field.bounding_box()
+    assert box["height"] >= page.viewport_size["height"] - 1, box
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 1")
+    if touch:
+        client = page.context.new_cdp_session(page)
+        send = lambda kind, *at: client.send("Input.dispatchTouchEvent", dict(type=kind, touchPoints=[dict(x=x, y=y, id=i) for i, (x, y) in enumerate(at)]))
+        left, right = (box["width"] * .2, box["height"] - 80), (box["width"] * .8, box["height"] - 80)
+        send("touchStart", left)
+        send("touchStart", left, right)
+        for i in range(1, 6):
+            send("touchMove", (left[0] + 8 * i, left[1] - 4 * i), (right[0] - 8 * i, right[1] - 6 * i))
+        page.wait_for_timeout(700)
+        page.screenshot(path=f"screens/{name}-arena-play.png")
+        send("touchEnd")
+        client.detach()
+        press("#capshots .dash")
+        page.wait_for_timeout(200)
+        press("#capshots .hold")
+    else:
+        page.mouse.move(box["width"] / 2, box["height"] / 2)
+        page.mouse.down()
+        # These do other things when no match is on.
+        for key in ("s", "d", "ArrowRight"):
+            page.keyboard.down(key)
+        page.keyboard.press("Space")
+        page.wait_for_timeout(700)
+        page.screenshot(path=f"screens/{name}-arena-play.png")
+        for key in ("s", "d", "ArrowRight"):
+            page.keyboard.up(key)
+        page.mouse.up()
+        page.keyboard.press("Escape")
+    expect(line).to_have_text("Paused")
+    expect(page.locator("#pages [aria-current=true]")).to_have_attribute("aria-label", "Capshots")
+    expect(page.locator("header")).to_be_visible()
+    press("#capshots .play")
+    expect(page.locator("body")).to_have_class(re.compile("battling"))
+    # Without you, the others fight it out.
+    expect(page.locator("#capshots .tally")).to_be_visible(timeout=240000)
+    expect(line).to_have_text(re.compile("^(Glint|Zip|Chip) won$"))
+    page.wait_for_timeout(300)
+    assert page.evaluate(inside)
+    page.screenshot(path=f"screens/{name}-arena-over.png")
+    assert page.evaluate("JSON.parse(localStorage['glint-arena'])")["played"] == 1
+    # The Duel is where you left it.
+    press("#capshots [data-mode=duel]")
+    expect(line).to_have_text("Glint won")
+    expect(field).to_be_hidden()
 
 
 def widgets(page, name, press, gemini):
@@ -1791,6 +1859,7 @@ def widgets(page, name, press, gemini):
     swipe(page, -1, touch)
     at(10)
     capshots(page, name, press, touch)
+    battle(page, name, press, touch)
 
     # The last widget leads back to the face, from both sides.
     swipe(page, -1, touch)

@@ -46,6 +46,24 @@ const sounds = {
   bump: () => drop(180, 120, .1, { loud: .25 }),
   charge: () => drop(210, 620, .3, { loud: .12, type: 'triangle' }),
   dodge: () => drop(340, 1150, .2, { loud: .18, type: 'triangle' }),
+  // The Arena has many shots, so they are short and quiet, and those of the others quieter still.
+  bolt: () => drop(980, 360, .08, { loud: .13 }),
+  boltFar: () => drop(620, 260, .06, { loud: .035 }),
+  tick: () => drop(900, 1300, .06, { loud: .14, type: 'triangle' }),
+  block: () => drop(500, 760, .12, { loud: .14, type: 'triangle' }),
+  crate: () => drop(230, 70, .2, { loud: .3 }),
+  crash: () => drop(320, 90, .2, { loud: .16 }),
+  dash: () => drop(260, 820, .13, { loud: .16 }),
+  // Every cap in a row sounds a step higher.
+  grab: (row = 0) => [1, 1.5].forEach((part, i) => {
+    const note = 659 * part * 2 ** ([0, 2, 4, 7, 9, 12, 14][Math.min(row, 6)] / 12);
+    drop(note * .97, note, .24, { delay: .07 * i, loud: .18, type: 'triangle' });
+  }),
+  count: () => drop(510, 523, .16, { loud: .16, type: 'triangle' }),
+  go: () => [784, 1047].forEach(note => drop(note * .97, note, .35, { loud: .14, type: 'triangle' })),
+  grabFar: () => drop(560, 590, .16, { loud: .07, type: 'triangle' }),
+  appear: () => [659, 880].forEach((note, i) => drop(note * .97, note, .25, { delay: .09 * i, loud: .1 })),
+  power: () => [523, 784, 1047].forEach((note, i) => drop(note * .97, note, .25, { delay: .06 * i, loud: .15, type: 'triangle' })),
   graze: () => drop(280, 130, .16, { loud: .35 }),
   // A pop and three bells that rise quickly, E, G and C, as in the big game.
   capshot: () => {
@@ -58,9 +76,9 @@ const sounds = {
   }
 };
 
-export function sound(name) {
+export function sound(name, ...how) {
   // The first one comes from a tap, or the browser keeps it silent.
   context ??= new AudioContext();
   context.resume();
-  sounds[name]();
+  sounds[name](...how);
 }

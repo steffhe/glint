@@ -1,22 +1,14 @@
 import { Arena, goal, spot } from './arena.js';
+import { BattleView } from './battle-view.js';
+import { Painter, colors, pick, sides } from './paint.js';
 
-// The Capshots page: you against Glint on a round platform in space, after the 3D shooter Capshots.
+// The Capshots page has two games, after the 3D shooter Capshots. In the Duel, which is in here, you meet Glint on a round
+// platform in space. The Arena, in battle-view.js, is a battle between four. This also chooses between them.
 // arena.js has the rules. This draws them flat, with the drones, caps and Orbit map of the real game.
-const key = 'glint-capshots', soundKey = 'glint-capshots-sound';
-// The colours of Capshots itself: the Orbit map, the menus' blue for you and orange for the opponent, and gold for a capshot.
-const colors = {
-  floor: '#46556b', hull: '#dfe6ef', gap: '#8f9db0', line: '#5fe3e0', slot: '#34425a', lid: '#36455a', solar: '#1f4680', star: '#dbe6f5',
-  shell: '#f1f5fa', screen: '#0a0d14', earth: '#2f6fb5', land: '#4f9a78', gun: '#2f8f94', trim: '#8a3f9e', core: '#bfeaff', gold: '#ffcc4d', danger: '#ff606f', text: '#ebf3ff', white: '#ffffff'
-};
-// Yours is the cap of the logo.
-const sides = [
-  { main: '#70cbff', cap: '#0099ff', dark: '#005fcf', eyes: '#c9f1ff', name: 'YOU' },
-  { main: '#ffa66c', cap: '#ff8a3d', dark: '#cf5a1b', eyes: '#abe0ff', name: 'GLINT' }
-];
+const key = 'glint-capshots', soundKey = 'glint-capshots-sound', modeKey = 'glint-capshots-mode';
 const turn = 2 * Math.PI, slow = .22, encore = 1.8;  // The winner shot plays slower, for this many seconds.
 const view = 1.45, flying = 1.1, large = 1.35;  // How far from the middle you can see, how long a cap flies, and how large the drones are.
 const streak = .22, freeze = .09, quake = .3, stamped = .85;  // Seconds that a shot shows, the picture holds and shakes, and the stamp stays.
-const pick = list => list[Math.floor(Math.random() * list.length)];
 const lines = {
   start: ['Come get my cap!', 'Hold on to your cap!', 'Caps on? Go!'],
   hurt: ['Hey, my cap!', 'Give it back!', 'My favourite cap!', 'Nice capshot!'],
@@ -25,16 +17,7 @@ const lines = {
   loosened: ['Your cap is loose!', 'One more and it’s mine'],
   last: ['Match point!', 'One cap to go!']
 };
-// The cap of the logo, in pieces around the middle of the head's top. It is one wide, and its bill points left.
-const cap = {
-  back: new Path2D('M.05-.4C.33-.38.5-.18.5.12Q.5.2.42.2L.2.18Z'),
-  front: new Path2D('M-.42.1C-.38-.22-.18-.42.08-.41C.24-.24.28 0 .24.2Z'),
-  bill: new Path2D('M-.42.06C-.14-.02.1.06.24.17C.12.29-.02.36-.18.33C-.36.29-.5.24-.68.33Q-.74.33-.7.27C-.62.17-.54.1-.42.06Z'),
-  button: new Path2D('M-.02-.42Q-.01-.49.07-.49T.16-.42Z')
-};
-const sparkle = new Path2D('M0-1Q.16-.16 1 0Q.16.16 0 1Q-.16.16-1 0Q-.16-.16 0-1Z');
-
-export class Capshots {
+export class Capshots extends Painter {
   state = 'ready';  // ready, playing, paused, encore or over
   drops = [];
   caps = [];  // Those that are flying.
@@ -47,10 +30,11 @@ export class Capshots {
   time = 0;
 
   // onFeel tells how Glint takes it, onLook where it looks, and onSound what there is to hear.
-  constructor(root, { shown, onFeel, onLook, onSound, onWin }) {
-    Object.assign(this, { root, shown, onFeel, onLook, onSound, onWin });
+  constructor(root, { shown, onFeel, onLook, onSound, onWin, onPlace, onHint }) {
+    super();
+    Object.assign(this, { root, shown, onFeel, onLook, onSound, onWin, onHint });
     const find = name => root.querySelector(name);
-    Object.assign(this, { seat: find('.seat'), button: find('.arena'), canvas: find('canvas'), line: find('p'), more: find('small'), loud: find('.loud') });
+    Object.assign(this, { seat: find('.seat'), button: find('.arena'), canvas: find('canvas'), line: find('p'), more: find('small'), loud: find('.loud'), start: find('.play'), results: find('.tally'), modes: [...root.querySelectorAll('.modes button')] });
     this.pen = this.canvas.getContext('2d');
     try { this.saved = JSON.parse(localStorage.getItem(key)); } catch { /* A first round, then. */ }
     const count = value => Number.isInteger(value) && value > 0 ? value : 0;
@@ -66,21 +50,51 @@ export class Capshots {
       this.pressed = false;
     };
     document.addEventListener('keydown', e => {
-      if (e.key !== ' ' && e.key !== 'Enter' || !shown() || e.target.closest('input, a, button:not(.arena, #pages button)')) return;
+      if (e.key !== ' ' && e.key !== 'Enter' || !shown() || this.battle.playing || e.target.closest('input, a, button:not(.arena, #pages button)')) return;
       e.preventDefault();
       if (e.repeat) return;
-      if (this.state === 'playing') this.arena.act(0);
+      if (this.mode === 'arena') this.battle.begin();
+      else if (this.state === 'playing') this.arena.act(0);
       else this.begin();
     });
     this.loud.onclick = () => {
       localStorage.setItem(soundKey, this.audible ? 'off' : 'on');
       this.tellAll();
     };
+    this.battle = new BattleView(root, {
+      shown: () => this.mode === 'arena' && shown(), seat: this.seat, onFeel, onLook, onWin, onPlace, onState: () => this.battle && this.tellAll(),
+      onSound: (...what) => { if (this.audible) onSound(...what); }
+    });
+    this.start.onclick = () => this.battle.begin();
+    for (const button of this.modes) button.onclick = () => this.choose(button.dataset.mode);
+    this.choose(localStorage.getItem(modeKey) === 'arena' ? 'arena' : 'duel', false);
     new ResizeObserver(() => this.fit()).observe(this.button);
     this.fit();
   }
 
-  get playing() { return this.state === 'playing' || this.state === 'encore'; }
+  // The two games. The other one waits where you left it.
+  choose(mode, save = true) {
+    if (this.mode === mode || this.playing) return;
+    this.mode = mode;
+    if (save) localStorage.setItem(modeKey, mode);
+    const arena = mode === 'arena';
+    this.root.classList.toggle('battle', arena);
+    this.button.hidden = arena;
+    this.battle.zone.hidden = !arena;
+    if (arena) this.battle.fit();
+    else {
+      this.seat.removeAttribute('style');
+      this.fit();
+    }
+    this.battle.onPlace();
+    this.tellAll();
+    this.onHint();
+  }
+
+  get playing() { return this.mode === 'arena' ? this.battle.playing : this.state === 'playing' || this.state === 'encore'; }
+  get hint() {
+    return this.mode === 'arena' ? `You have the blue cap · Pick up ${this.battle.touch ? 'caps to score' : 'the caps you knock off to score'}` : 'You have the blue cap · Get ready on cyan, tap on gold';
+  }
   get audible() { return localStorage.getItem(soundKey) !== 'off'; }
 
   // Glint gets better for every round you win in a row.
@@ -137,7 +151,8 @@ export class Capshots {
       this.splash(at, loser.cap, 8);
       this.splash(at, loser.dark, 5);
       this.splash(at, colors.white, 5);
-      this.splash(at, colors.gold, 10, true);
+      this.splash(at, colors.gold, 20, true);
+      this.splash(at, colors.white, 6, true);
       this.caps.push({ at: { x: at.x, y: at.y - .2 * large }, who, slot: arena.score[who] - 1, age: 0 });
       this.rings.push({ at, color: colors.gold, age: 0 });
       this.stamp = 0;
@@ -175,6 +190,11 @@ export class Capshots {
   }
 
   tellAll() {
+    for (const button of this.modes) button.setAttribute('aria-pressed', String(button.dataset.mode === this.mode));
+    this.loud.setAttribute('aria-pressed', String(this.audible));
+    this.start.hidden = this.mode !== 'arena';
+    this.results.hidden = this.mode !== 'arena' || this.battle.state !== 'over';
+    if (this.mode === 'arena') return this.tellBattle();
     const { state, arena: { score, winner, stats }, saved: { streak, best } } = this, won = winner === 0;
     const hits = stats.shots ? `${stats.hits}/${stats.shots} hits` : 'No shots';
     const results = `${hits} · ${stats.dodges} dodge${stats.dodges === 1 ? '' : 's'}`;
@@ -189,14 +209,29 @@ export class Capshots {
     if (this.line.textContent !== line) this.line.textContent = line;
     if (this.more.textContent !== more) this.more.textContent = more;
     this.button.setAttribute('aria-label', state === 'playing' ? `Shoot and turn around. You ${score[0]}, Glint ${score[1]}` : state === 'paused' ? 'Go on' : 'Play');
-    this.loud.setAttribute('aria-pressed', String(this.audible));
+  }
+
+  tellBattle() {
+    const { battle, line, more, start, results } = this, [title, text] = battle.words;
+    if (line.textContent !== title) line.textContent = title;
+    if (more.textContent !== text) more.textContent = text;
+    start.textContent = { ready: 'Play', paused: 'Go on' }[battle.state] ?? 'Play again';
+    battle.canvas.setAttribute('aria-label', `Arena. ${battle.battle.drones.map(({ id, score }) => `${sides[id].name} ${score}`).join(', ')}`);
+    if (!results.hidden) results.replaceChildren(...battle.results.map(([name, value]) => {
+      const row = document.createElement('div'), term = document.createElement('dt'), number = document.createElement('dd');
+      term.textContent = name;
+      number.textContent = value;
+      row.append(term, number);
+      return row;
+    }));
   }
 
   // What Glint can tell about the game in a conversation.
   tell() {
     const { arena: { score, winner }, saved: { streak, best } } = this;
     return {
-      rules: `First to knock off ${goal} caps. The person starts a round by tapping the platform.`, person_wins_in_a_row: streak, person_best_in_a_row: best,
+      ...this.battle.tell(), open_game: this.mode === 'arena' ? 'Arena' : 'Duel',
+      rules: `Duel: first to knock off ${goal} caps. The person starts a round by tapping the platform.`, person_wins_in_a_row: streak, person_best_in_a_row: best,
       ...score[0] + score[1] && { person: score[0], you: score[1] }, ...winner !== null && { last_round: winner ? 'you won' : 'the person won', person_stats: { ...this.arena.stats } }
     };
   }
@@ -209,6 +244,7 @@ export class Capshots {
   }
 
   step(dt, still) {
+    if (this.mode === 'arena') return this.battle.step(dt, still);
     this.still = still;
     dt = Math.min(dt, .05);
     const shown = this.shown();
@@ -305,47 +341,6 @@ export class Capshots {
     if (this.stamp < stamped) this.shout();
   }
 
-  circle(x, y, radius, line) {
-    this.pen.beginPath();
-    this.pen.arc(x, y, Math.max(0, radius), 0, turn);
-    if (line) this.pen.stroke();
-    else this.pen.fill();
-  }
-
-  box(x, y, width, height, radius, color) {
-    this.pen.fillStyle = color;
-    this.pen.beginPath();
-    this.pen.roundRect(x, y, width, height, radius);
-    this.pen.fill();
-  }
-
-  sparkle(x, y, size, angle = 0) {
-    const { pen } = this;
-    pen.save();
-    pen.translate(x, y);
-    pen.rotate(angle);
-    pen.scale(Math.max(0, size), Math.max(0, size));
-    pen.fill(sparkle);
-    pen.restore();
-  }
-
-  // The middle is where the cap sits on the head. The way is where its bill points, -1 for left.
-  cap(x, y, size, { cap: front, dark }, way = -1, tilt = 0) {
-    const { pen } = this;
-    pen.save();
-    pen.translate(x, y);
-    pen.rotate(tilt);
-    pen.scale(-way * size, size);
-    pen.fillStyle = dark;
-    pen.fill(cap.button);
-    pen.fill(cap.back);
-    pen.fillStyle = front;
-    pen.fill(cap.front);
-    pen.fillStyle = dark;
-    pen.fill(cap.bill);
-    pen.restore();
-  }
-
   // What you see from Orbit: stars, the Earth, and its solar panels on their arms.
   space() {
     const { pen } = this;
@@ -422,7 +417,7 @@ export class Capshots {
       pen.font = '700 .17px "Barlow Condensed", Barlow, sans-serif';
       return pen.fillText(state === 'ready' ? 'Tap to play' : 'Tap to go on', 0, .13);
     }
-    sides.forEach(({ main, name }, who) => {
+    sides.slice(0, 2).forEach(({ main, name }, who) => {
       const y = who ? .14 : -.14;
       pen.fillStyle = main;
       pen.textAlign = 'right';
@@ -520,34 +515,8 @@ export class Capshots {
     pen.scale(size * (1 + wide), size * (1 - wide));
     pen.translate(0, hover);
     if (!gone) pen.rotate(.16 * move);
-    // The jet underneath trails behind.
-    const flame = .1 + (still ? 0 : .025 * Math.sin(time * 40));
-    pen.fillStyle = side.main;
-    pen.beginPath();
-    pen.moveTo(-.035, .115);
-    pen.quadraticCurveTo(-.03 - .05 * move, .115 + flame * .6, -.09 * move, .115 + flame);
-    pen.quadraticCurveTo(.03 - .05 * move, .115 + flame * .6, .035, .115);
-    pen.fill();
-    this.box(-.04, .1, .08, .025, .01, colors.lid);
-    this.box(-.068, -.03, .136, .145, .055, colors.shell);
-    this.box(-.072, .045, .144, .045, .015, side.main);
-    pen.fillStyle = side.main;
-    this.circle(.02 * look, .015, .014);
-    // The ears, the head and its screen.
-    this.circle(-.1, -.105, .026);
-    this.circle(.1, -.105, .026);
-    pen.fillStyle = colors.shell;
-    this.circle(0, -.105, .1);
-    this.box(-.072 + .014 * look, -.142, .144, .088, .038, colors.screen);
-    pen.fillStyle = side.eyes;
-    const blink = !still && (time + 1.7 * who) % 3.1 < .12 ? .15 : 1;
-    for (const eye of [-1, 1]) {
-      pen.beginPath();
-      if (gone || loose) pen.arc(eye * .032 + .02 * look, -.098, gone ? .012 : .022, 0, turn);
-      else pen.ellipse(eye * .03 + .024 * look, -.098, .014, .024 * blink, 0, 0, turn);
-      pen.fill();
-    }
-    if (!gone) this.cap(.004 * look, -.185 - (loose ? .03 : 0), .255, side, look < 0 ? -1 : 1, loose ? .55 * (look < 0 ? -1 : 1) + (still ? 0 : .08 * Math.sin(time * 9)) : 0);
+    this.body(side, { look, move, blink: (time + 1.7 * who) % 3.1 < .12, eyes: gone ? 'tiny' : loose ? 'wide' : '', flicker: still ? 0 : Math.sin(time * 40), cap: !gone, lift: loose ? .03 : 0,
+      tilt: loose ? .55 * (look < 0 ? -1 : 1) + (still ? 0 : .08 * Math.sin(time * 9)) : 0 });
     pen.restore();
     if (gone) return;
     // The gun points across the platform. Its core fills while it reloads.
@@ -558,12 +527,7 @@ export class Capshots {
     pen.rotate(angle + Math.PI);
     pen.scale(1.3 * large * grown, 1.3 * large * grown);
     pen.translate(.075 - kick, 0);
-    this.box(-.045, -.03, .11, .06, .014, colors.gun);
-    this.box(.02, -.03, .018, .06, .004, colors.trim);
-    this.box(.06, -.02, .04, .04, .01, colors.trim);
-    this.box(-.055, -.03, .016, .06, .006, colors.trim);
-    this.box(-.035, -.014, .05, .028, .012, '#0d3b66');
-    if (full > .3) this.box(-.035, -.014, .05 * full, .028, .012, colors.core);
+    this.gun(full);
     if (kick) {
       pen.fillStyle = colors.white;
       this.sparkle(.13, 0, .06);
