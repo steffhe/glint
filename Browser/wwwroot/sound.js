@@ -51,6 +51,7 @@ const sounds = {
   boltFar: () => drop(620, 260, .06, { loud: .035 }),
   tick: () => drop(900, 1300, .06, { loud: .14, type: 'triangle' }),
   block: () => drop(500, 760, .12, { loud: .14, type: 'triangle' }),
+  glass: () => [2350, 3170, 4120].forEach((hz, i) => drop(hz, hz * .7, .12, { delay: .023 * i, loud: .045, type: 'triangle' })),
   crate: () => drop(230, 70, .2, { loud: .3 }),
   crash: () => drop(320, 90, .2, { loud: .16 }),
   dash: () => drop(260, 820, .13, { loud: .16 }),

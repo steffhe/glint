@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Atlas, Battle, body, bolt, brain, cooling, every, field, full, goal, loading, magazine, protection, spawns, step, styles } from './wwwroot/battle.js';
+import { Atlas, Battle, body, bolt, brain, catchTime, cooling, every, field, full, goal, landing, levels, lifetime, loading, magazine, maps, opponent, protection, spawns, step, styles } from './wwwroot/battle.js';
 
 // The same numbers every time.
 const dice = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -12,14 +12,15 @@ const alone = (options = {}) => {
 const run = (battle, seconds, each) => { for (let i = 0; i < Math.round(seconds / step); i++) { each?.(); battle.tick(); } };
 const inside = ({ x, y }, { walls }, size) => walls.some(wall => Math.hypot(x - Math.max(wall.x, Math.min(wall.x + wall.width, x)), y - Math.max(wall.y, Math.min(wall.y + wall.height, y))) < size - 1e-6);
 
-test('the map is the same from all four corners, and every place can be reached in two ways', () => {
-  const { battle } = alone(), key = ({ x, y, width, height }) => [x, y, width, height].map(n => n.toFixed(3)).join(' ');
+for (const [map, name] of Object.entries(maps)) test(name + ' is symmetric, connected and has no dead ends', () => {
+  const battle = new Battle({ map }), key = ({ x, y, width, height }) => [x, y, width, height].map(n => n.toFixed(3)).join(' ');
   const all = new Set(battle.walls.map(key));
   for (const wall of battle.walls) {
     assert.ok(all.has(key({ ...wall, x: field.width - wall.x - wall.width })));
     assert.ok(all.has(key({ ...wall, y: field.height - wall.y - wall.height })));
   }
-  assert.equal(battle.walls.filter(({ hits }) => hits === 4).length, 8);
+  if (map === 'orbit') assert.equal(battle.walls.filter(({ hits }) => hits === 4).length, 8);
+  for (const at of [...spawns, { x: field.width / 2, y: field.height / 2 }]) assert.ok(!inside(at, battle, body));
   const atlas = new Atlas(battle), start = atlas.near(spawns[0]);
   atlas.free.forEach((free, index) => {
     if (!free) return;
@@ -96,7 +97,7 @@ test('shots stop at walls, and four of them break a crate', () => {
   assert.equal(next.battle.changed, 1);
 });
 
-test('three hits knock the cap off, and whoever picks it up gets one point', () => {
+test('three hits drop a cap, and a third player can steal it', () => {
   const { battle, you, heard, put } = alone();
   Object.assign(you, { x: 12, y: 11 });
   const other = put(1, 18, 11);
@@ -113,6 +114,61 @@ test('three hits knock the cap off, and whoever picks it up gets one point', () 
   // It slides the last bit by itself.
   assert.deepEqual([you.score, thief.score, battle.caps.length], [0, 1, 0]);
   assert.equal(heard.filter(({ kind }) => kind === 'take').length, 1);
+});
+
+test('catch a rival cap in flight, deny your own and expire an abandoned cap', () => {
+  const { battle, you, heard } = alone();
+  const cap = { x: you.x, y: you.y, dx: 0, dy: 0, age: 0, owner: 1, shooter: 2 };
+  battle.caps.push({ ...cap });
+  run(battle, catchTime - step);
+  assert.equal(you.score, 0);
+  battle.tick();
+  assert.equal(you.score, 1);
+  assert.ok(heard.find(e => e.kind === 'take').cap.age < landing);
+  battle.caps.push({ ...cap, owner: 0, age: landing });
+  battle.tick();
+  assert.equal(you.score, 1);
+  assert.equal(heard.at(-1).kind, 'deny');
+  assert.equal(battle.caps.length, 0);
+  battle.caps.push({ ...cap, x: 15, y: 11 });
+  run(battle, landing + lifetime + step);
+  assert.equal(battle.caps.length, 0);
+  assert.equal(you.score, 1);
+});
+
+test('Downtown glass stops drones and shots until a second hit opens a shortcut', () => {
+  const { battle, you } = alone({ map: 'downtown' });
+  Object.assign(you, { x: 8.5, y: 3 });
+  const beyond = { x: 8.5, y: 8.5 }, atlas = new Atlas(battle), before = atlas.free;
+  assert.ok(!battle.clear(you, beyond, body));
+  battle.steer({ fire: true, angle: Math.PI / 2 });
+  run(battle, .18);
+  assert.equal(battle.walls.find(w => w.glass).hits, 1);
+  assert.ok(!battle.clear(you, beyond));
+  run(battle, .2);
+  assert.ok(battle.clear(you, beyond, body));
+  assert.notEqual(atlas.free, before);
+  assert.equal(battle.changed, 1);
+  assert.equal(new Battle({ map: 'downtown' }).walls.find(w => w.glass).hits, 2);
+});
+
+test('difficulty changes decisions without changing weapons, and Hard dodges a direct rush', () => {
+  for (const style of Object.values(styles)) {
+    const [easy, normal, hard] = levels.map(level => opponent(style, level));
+    assert.equal(normal, style);
+    assert.ok(easy.react > normal.react && normal.react > hard.react);
+    assert.ok(easy.slip > normal.slip && normal.slip > hard.slip);
+  }
+  const { battle, you, put } = alone();
+  const bot = put(1, 15, 11);
+  Object.assign(you, { x: 12, y: 11, vx: 6 });
+  const think = brain(opponent(styles.glint, 'Hard'));
+  bot.angle = Math.PI;
+  let order;
+  for (let i = 0; i < 17; i++) order = think(battle, bot);
+  assert.equal(order.dash, true);
+  assert.ok(Math.abs(order.y) > .9);
+  assert.equal(bot.ammo, magazine);
 });
 
 test('a drone returns where the others are far away, and is protected until it fires', () => {

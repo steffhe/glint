@@ -1423,6 +1423,11 @@ def battle(page, name, press, touch):
     inside = """() => { const box = document.querySelector('#capshots .side').getBoundingClientRect(), stage = document.getElementById('stage').getBoundingClientRect();
         return box.top >= stage.top && box.bottom <= stage.bottom && box.left >= 0 && box.right <= innerWidth; }"""
     assert page.evaluate(inside)
+    for selection in ("map=downtown", "map=site", "level=Easy", "level=Hard"):
+        selector = f"#capshots [data-{selection}]"
+        press(selector)
+        expect(page.locator(selector)).to_have_attribute("aria-pressed", "true")
+    assert page.evaluate("JSON.parse(localStorage['glint-arena-options'])") == dict(map="site", level="Hard")
     page.screenshot(path=f"screens/{name}-arena.png")
     press("#capshots .play")
     expect(page.locator("body")).to_have_class(re.compile("battling"))
@@ -1463,10 +1468,15 @@ def battle(page, name, press, touch):
         page.mouse.up()
         page.keyboard.press("Escape")
     expect(line).to_have_text("Paused")
+    expect(page.locator("#capshots .arena-options")).to_be_hidden()
     expect(page.locator("#pages [aria-current=true]")).to_have_attribute("aria-label", "Capshots")
     expect(page.locator("header")).to_be_visible()
     press("#capshots .play")
     expect(page.locator("body")).to_have_class(re.compile("battling"))
+    # During the close-up, D must not switch to Glint's demo.
+    page.locator("#capshots .hold").wait_for(state="hidden", timeout=240000)
+    page.keyboard.press("d")
+    expect(page.locator("#pages [aria-current=true]")).to_have_attribute("aria-label", "Capshots")
     # Without you, the others fight it out.
     expect(page.locator("#capshots .tally")).to_be_visible(timeout=240000)
     expect(line).to_have_text(re.compile("^(Glint|Zip|Chip) won$"))
