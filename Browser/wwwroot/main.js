@@ -75,7 +75,7 @@ function hint() {
     case code: return !github.data ? 'Swipe for more' : at < 1 ? 'Swipe up for builds and pull requests' : 'Tap one to open it on GitHub';
     case mind: return !memory.notes ? 'Swipe for more' : at < memory.talks ? 'Swipe up for what we’ve talked about' : 'Swipe down for what I know about you';
     case table: return game.tour ? 'Swipe the board · Tap Glint for the next mistake' : 'Tap or drag a piece to move it · Tap Glint for a hint';
-    case arena: return 'You have the blue cap · Tap when the crosshair turns gold';
+    case arena: return 'You have the blue cap · Get ready on cyan, tap on gold';
     default: return notice.hidden || folding ? pager.order.length > 1 ? welcome : 'Tap the star for faces and pages' : 'Tap the alert to open it · Swipe it up to put it away';
   }
 }

@@ -92,11 +92,13 @@ Glint plays by itself on your device, without a chess service or an account, so 
 
 ### Capshots
 
-You and Glint are hover drones with caps, circling a round platform in space. A tap anywhere on it, Space or Enter does the only thing there is to do: you shoot straight across and turn around. Shots land at once, so what is in the crosshair when you tap is what you hit, and the crosshair turns gold when Glint is in it. Light gathers in front of Glint's gun before it fires, so turn away in time.
+You and Glint are hover drones with caps, circling a round platform in space. A tap anywhere on it, Space or Enter does the only thing there is to do: you shoot straight across and turn around. Shots land at once. Watch the crosshair opposite your blue drone. It spreads out and turns cyan as Glint approaches, then closes and turns gold when a shot will hit.
 
-A clean hit is a **capshot**: it knocks the cap off, and the cap flies to your side of the score. A graze only loosens the cap, and then the next hit takes it. While your gun's core refills you only turn, which slows the loading a little, and a miss takes longer to load than a hit. So aiming pays better than tapping wildly. The first to three caps wins, and the last capshot plays in slow motion. A phone that can vibrate gives a short buzz for every capshot.
+Orange arrows beside your drone warn that Glint's charged shot is on course to hit you. Tap as the arrows turn red to reverse direction. If the shot misses because of that last-second turn, you get a **perfect dodge** and your gun reloads instantly.
 
-Glint gets quicker for every round you win in a row, and starts over when you lose. The round pauses when you leave the page. Your streak and your best one are saved in your browser. The rules and Glint's way of playing are in `arena.js`, and `capshots.js` draws the game, with the look of [Capshots](https://github.com/steffhe/Capshots), the 3D shooter it is based on.
+A clean hit is a **capshot**: it knocks the cap off, and the cap flies to your side of the score. A graze only loosens the cap, and then the next hit takes it. A blue ring replaces the crosshair while you reload. Tapping then only turns you and slows the reload a little. A miss takes longer to reload than a hit. So aiming pays better than tapping wildly. The first to three caps wins, and the last capshot plays in slow motion. A phone that can vibrate gives a short buzz for every capshot.
+
+Glint gets quicker for every round you win in a row, and starts over when you lose. The round pauses when you leave the page. After each round you can see your hits out of shots fired and your perfect dodges. Your streak and your best one are saved in your browser. The rules and Glint's way of playing are in `arena.js`, and `capshots.js` draws the game, with the look of [Capshots](https://github.com/steffhe/Capshots), the 3D shooter it is based on.
 
 ### Keys
 

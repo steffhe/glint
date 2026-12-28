@@ -8,6 +8,7 @@ export const reach = .2;  // How far beside the middle of a drone a shot still h
 const clean = .13;  // And how far for a capshot.
 const pace = 1.3, away = .9;  // Radians per second, and how long a drone is gone without its cap.
 const apart = .3;  // They bump into each other at this distance.
+const dodgeWindow = .22, preview = .19;  // Seconds before Glint fires or the sights line up.
 const turn = 2 * Math.PI;
 
 // The shortest way from one angle to another.
@@ -17,8 +18,9 @@ export const spot = angle => ({ x: Math.cos(angle), y: Math.sin(angle) });
 export class Arena {
   score = [0, 0];
   winner = null;
+  stats = { shots: 0, hits: 0, dodges: 0 };
 
-  // Drone 0 is you and 1 is Glint, whose skill goes from 0 to 1. onEvent hears of a shot, turn, charge, bump, graze, capshot and return.
+  // Drone 0 is you and 1 is Glint, whose skill goes from 0 to 1. onEvent hears of a shot, turn, charge, dodge, bump, graze, capshot and return.
   constructor({ skill = 0, random = Math.random, onEvent = () => { } } = {}) {
     Object.assign(this, { skill, random, onEvent });
     this.drones = [{ angle: Math.PI / 2, way: -1 }, { angle: -Math.PI / 2, way: -1 }].map(each => ({ ...each, drift: each.way, wait: 0, load: reload, gone: 0, charge: 0, loose: false }));
@@ -32,10 +34,32 @@ export class Arena {
     return between(me.angle + Math.PI + me.way * pace * later, other.angle + other.drift * pace * later);
   }
 
+  // The sight follows actual headings, not the drift Glint uses to guess your next move.
+  get sight() {
+    const [you, glint] = this.drones;
+    if (you.wait) return 'loading';
+    if (you.gone || glint.gone) return 'idle';
+    const miss = this.miss(0);
+    if (Math.abs(miss) <= reach) return 'gold';
+    const closing = (you.way - glint.way) * pace;
+    return closing && miss / closing > 0 && miss / closing <= preview ? 'closing' : 'idle';
+  }
+
+  // Would the charged shot hit if you kept going? Only reward a turn that actually saves you.
+  get danger() {
+    const [you, glint] = this.drones;
+    if (!glint.charge) return null;
+    const gap = this.miss(0), travel = pace * glint.charge;
+    if (Math.abs(gap + (glint.way - you.way) * travel) > reach) return null;
+    return glint.charge <= dodgeWindow ? 'dodge' : 'incoming';
+  }
+
   // Shoots if the gun is loaded, and turns around either way.
   act(who) {
     const me = this.drones[who], other = this.drones[1 - who];
     if (this.winner !== null || me.gone) return;
+    const dodged = who === 1 && this.dodging;
+    this.dodging = who === 0 && this.danger === 'dodge';
     if (me.wait) {
       me.wait = Math.min(me.load, me.wait + .25);  // Turning on an empty gun slows the loading, so mashing doesn't pay.
       me.way *= -1;
@@ -43,11 +67,22 @@ export class Arena {
     }
     const miss = Math.abs(this.miss(who));
     const hit = !other.gone && miss <= reach;
+    if (who === 0) {
+      this.stats.shots++;
+      if (hit) this.stats.hits++;
+    }
     me.wait = me.load = hit ? reload : empty;
     me.charge = 0;
     this.onEvent('shot', who);
     me.way *= -1;
-    if (!hit) return;
+    if (!hit) {
+      if (dodged) {
+        other.wait = 0;
+        this.stats.dodges++;
+        this.onEvent('dodge', 0, spot(other.angle));
+      }
+      return;
+    }
     const at = spot(other.angle);
     if (miss > clean && !other.loose) {
       other.loose = true;
@@ -92,6 +127,7 @@ export class Arena {
     const charge = .55 - .17 * skill;
     if (me.wait || this.pause > 0 || Math.abs(this.miss(1, charge) - this.slip) > .05) return;
     me.charge = charge;
+    this.dodging = false;
     this.onEvent('charge', 1);
   }
 
