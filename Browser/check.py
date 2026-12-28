@@ -1545,6 +1545,12 @@ def widgets(page, name, press, gemini):
         if "bok" in text:
             page.wait_for_timeout(700)
             page.screenshot(path=f"screens/{name}-note-form.png")
+            # Without room for it, the form stays open with the text, and the same tap works later.
+            page.evaluate("() => { window.room = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); }; }")
+            press("#note [value=save]")
+            assert "couldn’t save" in page.locator("#note textarea").evaluate("e => e.validationMessage")
+            expect(page.locator("#note")).to_be_visible()
+            page.evaluate("Storage.prototype.setItem = window.room")
         press("#note [value=save]")
     slips = page.locator("#notes .slip")
     expect(slips).to_have_text([re.compile("^Gaveideer"), re.compile("^Nøkkelen")])
@@ -2843,6 +2849,20 @@ def by_itself(page, name, press, gemini):
     expect(page.locator("#notes .due")).to_have_count(1)
     level(page, 1, "clock")
     page.evaluate("delete localStorage['glint-reminders']")
+
+    # A paused timer survives a reload. One that ran out while Glint was closed is told when it opens.
+    page.evaluate("localStorage['glint-timer'] = JSON.stringify({ left: 90000, length: 300000 })")
+    page.reload()
+    expect(status).to_have_text("Classic", timeout=60000)
+    expect(page.locator("#timer .drop span")).to_have_text("1:30")
+    expect(page.locator("#timer p")).to_have_text("Paused")
+    page.evaluate("localStorage['glint-timer'] = JSON.stringify({ end: Date.now() - 20 * 60000, length: 300000 })")
+    page.reload()
+    expect(page.locator("#hint")).to_have_text(re.compile(r"^Your timer ended at (\w+ )?\d\d:\d\d$"), timeout=60000)
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-timer-missed.png")
+    expect(page.locator("#timer .drop span")).to_have_text("5:00")
+    assert page.evaluate("localStorage['glint-timer']") is None
 
     # A meeting wakes Glint, also at night.
     gemini.meeting = datetime.now(timezone.utc) + timedelta(minutes=14)

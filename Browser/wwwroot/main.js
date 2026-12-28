@@ -867,16 +867,20 @@ function nightOff() {
   act('tap');
 }
 
-function timeUp() {
-  const focused = focus.on;
-  if (focus.music) player.hush();
+// The page may have been closed or asleep when the time ran out.
+function timeUp(end) {
+  const focused = focus.on, late = Date.now() - end, today = new Date(end).toDateString() === new Date().toDateString();
+  // Long afterwards, you may be playing something else.
+  if (focus.music && late < 5 * 60000) player.hush();
   focus.stop();
   nightOff();
   if (!talk?.voice) {
     act('Surprised');
     setTimeout(() => { if ($('status').textContent === 'Surprised') act('tap'); }, 3500);
   }
-  say(focused ? 'Well done! Time for a break' : 'Time’s up!');
+  const when = `${today ? '' : `${new Date(end).toLocaleDateString(undefined, { weekday: 'short' })} `}${hour.format(end)}`;
+  if (late < 60000) say(focused ? 'Well done! Time for a break' : 'Time’s up!');
+  else say(focused ? `Well done! Your Focus ended at ${when}` : `Your timer ended at ${when}`);
   noted = true;
   celebrate(pager.page === 0 ? () => ({ ...onFace(0, -330), size: 18 }) : null);
 }

@@ -34,8 +34,8 @@ function glint(more = {}) {
     notes: {
       below: 1, open: [reminder], notes: [{ text: 'Nøkkelen ligger under matta' }], tell: ({ text, at }) => ({ text, at }), between: () => [{ text: 'Vanne plantene', time: '08:00' }], today: () => [{ text: 'Ringe mamma', time: '16:00' }],
       find: (list, text) => list.find(each => text && each.text.includes(text)) ?? null, add: (text, at) => ({ reminder: { text, at } }),
-      write: text => text ? {} : { problem: 'Empty.' }, erase: note => changed.push(['erase', note.text]),
-      ...Object.fromEntries(['tick', 'remove', 'postpone', 'change'].map(name => [name, (...args) => changed.push([name, ...args.slice(1)])])),
+      write: text => text ? {} : { problem: 'Empty.' }, erase: note => { changed.push(['erase', note.text]); return {}; },
+      ...Object.fromEntries(['tick', 'remove', 'postpone', 'change'].map(name => [name, (...args) => { changed.push([name, ...args.slice(1)]); return {}; }])),
     },
     planner: {
       dialog: { open: false }, look: async () => {}, save: async () => { changed.push(['save']); return ''; },

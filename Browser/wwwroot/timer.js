@@ -25,12 +25,11 @@ export class Timer {
     this.more.onclick = () => this.fresh ? this.change(1) : this.extend();
     this.drop.onclick = () => this.end ? this.pause() : this.start();
     try {
-      // A phone may drop the page while the timer runs.
-      const saved = JSON.parse(localStorage.getItem(key));
-      if (saved?.end > Date.now()) {
-        Object.assign(this, { end: saved.end, length: saved.length });
-        this.left = this.end - Date.now();
-      }
+      // A phone may drop the page while the timer runs or is paused.
+      const { end, left, length } = JSON.parse(localStorage.getItem(key)) ?? {};
+      // If it ran out in the meantime, the first check tells you.
+      if (length > 0 && end > 0) Object.assign(this, { end, length, left: Math.max(0, end - Date.now()) });
+      else if (left > 0 && left <= length) Object.assign(this, { left, length });
     } catch { /* Start over. */ }
     this.show();
     this.draw();
@@ -97,9 +96,11 @@ export class Timer {
     if (!this.end) return;
     this.left = Math.max(0, this.end - Date.now());
     if (!this.left) {
+      const { end } = this;
       this.reset();
-      this.ring();
-      this.onDone();
+      // Long afterwards, being told is enough.
+      if (Date.now() - end < 60 * minute) this.ring();
+      this.onDone(end);
     } else this.count();
   }
 
@@ -136,8 +137,10 @@ export class Timer {
     this.less.querySelector('path').setAttribute('d', fresh ? 'M5 12h14' : 'M6 6l12 12M18 6L6 18');
     this.less.setAttribute('aria-label', fresh ? 'Shorter' : 'Stop timer');
     this.more.setAttribute('aria-label', fresh ? 'Longer' : 'One more minute');
-    if (end) localStorage.setItem(key, JSON.stringify({ end, length: this.length }));
-    else localStorage.removeItem(key);
+    try {
+      if (fresh) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify({ ...end ? { end } : { left: this.left }, length: this.length }));
+    } catch { /* It still runs for as long as the page is open. */ }
   }
 
   step(dt, reduced) {

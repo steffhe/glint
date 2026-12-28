@@ -209,17 +209,17 @@ export function voice({ go, timer, calendar, today, youtube, github, memory, not
       }
       const found = notes.find(notes.open, text);
       if (!found) return { problem: missing.one, ...known() };
-      if (action === 'finish') notes.tick(found);
-      else if (action === 'delete') notes.remove(found);
+      let saved;
+      if (action === 'finish') saved = notes.tick(found);
+      else if (action === 'delete') saved = notes.remove(found);
       else if (action === 'move') {
         const repeat = when.repeat ?? found.repeat, { at, problem } = moment({ ...when, repeat });
         if (problem) return { problem };
         // "In ten minutes" is only for this once.
-        if (when.in_minutes > 0) notes.postpone(found, at);
-        else notes.change(found, { at, repeat });
-        return { saved: notes.tell(found) };
+        saved = when.in_minutes > 0 ? notes.postpone(found, at) : notes.change(found, { at, repeat });
+        return saved.problem ? saved : { saved: notes.tell(found) };
       } else return { problem: 'There is no such action.' };
-      return known();
+      return saved.problem ? saved : known();
     },
     // Opens the form. A tap there, or a yes after you have heard what it says, makes it real.
     plan_event: async ({ action, ...about }) => {
@@ -255,8 +255,8 @@ export function voice({ go, timer, calendar, today, youtube, github, memory, not
       }
       const found = action === 'delete' && notes.find(notes.notes, text);
       if (!found) return { problem: missing.one, notes: notes.notes.map(({ text }) => text) };
-      notes.erase(found);
-      return { deleted: found.text };
+      const { problem } = notes.erase(found);
+      return problem ? { problem } : { deleted: found.text };
     },
     use_camera: async ({ action }) => {
       if (action !== 'open' && action !== 'close') return { problem: 'There is no such action.' };
