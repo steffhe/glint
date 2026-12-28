@@ -54,6 +54,7 @@ const passed = [0, 5, 10, 20, 35, 60, 100, 0];  // By how many rows a free pawn 
 // A move is one number: from, to, what the pawn becomes, and whether it is special.
 const passing = 1, double = 2, castling = 3;
 const move = (from, to, becomes = 0, kind = 0) => from | to << 7 | becomes << 14 | kind << 17;
+export const castles = m => m >> 17 === castling;
 export const from = m => m & 127, to = m => m >> 7 & 127, becomes = m => m >> 14 & 7;
 export const text = m => nameOf(from(m)) + nameOf(to(m)) + (becomes(m) ? letters[becomes(m)] : '');
 
@@ -408,11 +409,24 @@ class Search {
   }
 }
 
-// From a child's first opponent to all it has. The slip is how far a chosen move may be from the best one.
+// From a child's first opponent to all it has. Sight is how much of the board Glint notices, and whim is how far it may
+// stray from the best move it knows of.
 export const levels = [
-  { name: 'Beginner', depth: 1, slip: 800 }, { name: 'Easy', depth: 1, slip: 400 }, { name: 'Medium', depth: 2, slip: 350 },
-  { name: 'Hard', depth: 3, slip: 200 }, { name: 'Hardest', depth: 5, slip: 0, time: 700 }
+  { name: 'Beginner', depth: 2, sight: .5, whim: 80 }, { name: 'Easy', depth: 2, sight: .62, whim: 65 }, { name: 'Medium', depth: 2, sight: .75, whim: 50 },
+  { name: 'Hard', depth: 3, sight: .85, whim: 35 }, { name: 'Hardest', depth: 5, time: 700 }
 ];
+
+// One more level follows you: it plays a little better every time you win, and a little worse every time you lose.
+export const matching = levels.length, stride = .25;
+
+// Anything from 0, the first level, to 4, the last. From Hard to Hardest is a long way, so there is a step between them.
+const stairs = [...levels.slice(0, 4).map((level, at) => ({ at, ...level })), { at: 3.5, depth: 4, sight: .96, whim: 20 }, { at: 4, depth: 5, sight: 1, whim: 0 }];
+export function between(skill) {
+  if (Number.isInteger(skill)) return levels[skill];
+  const next = stairs.findIndex(({ at }) => at > skill), a = stairs[next - 1], b = stairs[next], part = (skill - a.at) / (b.at - a.at);
+  const mix = name => a[name] + part * (b[name] - a[name]);
+  return { depth: Math.round(mix('depth')), sight: mix('sight'), whim: mix('whim'), time: 1000 };
+}
 
 // Glint's first moves, so that its games don't all begin the same way.
 const openings = ['e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6', 'e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6', 'e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3',
@@ -423,7 +437,7 @@ const mind = new Search();
 
 // Picks a move, on one of the levels or with limits of its own. The score is how good Glint thinks its own position is after it.
 export function choose(game, level, random = Math.random, played = null) {
-  const { depth, slip, time = 4000 } = levels[level] ?? level, moves = game.moves;
+  const { depth, sight = 1, whim = 0, time = 4000 } = levels[level] ?? level, { moves } = game;
   if (played) {
     const line = played.join(' '), next = openings.filter(each => each.startsWith(line) && each.length > line.length)
       .map(each => each.slice(line.length).trim().split(' ')[0]);
@@ -431,50 +445,110 @@ export function choose(game, level, random = Math.random, played = null) {
     if (known) return { move: known, score: 0 };
   }
   mind.begin(game, time);
-  let ranked = moves.map(m => ({ m, score: 0 })), found = { move: moves[0], score: 0 };
-  const plies = game.past.length;
+  const plies = game.past.length, limits = { depth, sight, whim, random }, found = { move: moves[0], score: 0 };
   try {
-    for (let deep = 1; deep <= depth; deep++) {
-      let low = -won;
-      for (const each of ranked) {
-        game.play(each.m);
-        // To slip on purpose, it must know how good every move is.
-        each.score = game.seen() > 1 ? 0 : -mind.look(deep - 1, -won, slip ? won : -low, 1);
-        game.back();
-        if (each.score > low) {
-          low = each.score;
-          found = { move: each.m, score: low };
-        } else if (!slip) each.score = -won;
-      }
-      ranked.sort((a, b) => b.score - a.score);
-      if (Math.abs(low) > won - 200 || moves.length === 1) break;
-    }
+    (sight < 1 ? overlook : ponder)(game, moves, limits, found);
   } catch (error) {
     if (error !== late) throw error;
     while (game.past.length > plies) game.back();
   }
-  if (!slip) return found;
-  const tempted = ranked.map(each => ({ ...each, tempting: each.score + slip * random() }));
-  const { m, score } = tempted.reduce((best, each) => each.tempting > best.tempting ? each : best);
-  return { move: m, score };
+  return found;
 }
 
-// Finds the move that cost the loser the most, and what would have been better. In a draw, it can be anyone's.
-export function turning(played, loser, time = 5000) {
-  const game = new Chess(), quick = { depth: 4, slip: 0, time: Math.min(90, time / (played.length + 1)) }, views = [];
-  // Beyond this, a game is decided anyway.
-  const plain = score => Math.max(-900, Math.min(900, score));
-  for (const each of [...played, null]) {
-    views.push(game.moves.length ? choose(game, quick) : { score: game.check ? -won : 0 });
-    if (each) game.play(game.moves.find(m => text(m) === each));
+// Finds the best move it can.
+function ponder(game, moves, { depth }, found) {
+  let ranked = moves.map(m => ({ m, score: 0 }));
+  for (let deep = 1; deep <= depth; deep++) {
+    let low = -won;
+    for (const each of ranked) {
+      game.play(each.m);
+      each.score = game.seen() > 1 ? 0 : -mind.look(deep - 1, -won, -low, 1);
+      game.back();
+      if (each.score > low) {
+        low = each.score;
+        Object.assign(found, { move: each.m, score: low });
+      } else each.score = -won;
+    }
+    ranked.sort((a, b) => b.score - a.score);
+    if (Math.abs(low) > won - 200 || moves.length === 1) break;
   }
-  let worst = { cost: 100 };
-  played.forEach((each, index) => {
-    if (loser && loser !== (index % 2 ? -1 : 1) || text(views[index].move) === each) return;
-    const cost = plain(views[index].score) + plain(views[index + 1].score);
-    if (cost > worst.cost) worst = { cost, index, better: text(views[index].move) };
-  });
-  return worst.better ? worst : null;
+}
+
+// Plays like a person who is still learning: with a sensible move in mind, but blind to some of what is on the board. It
+// can miss a piece it could take, and an answer that spoils its plan. What just moved has its attention, and what
+// comes from far away or from a knight is the easiest to miss.
+function overlook(game, moves, { depth, sight, whim, random }, found) {
+  const { board } = game, rolls = new Map(), last = game.past.length ? to(game.past.at(-8)) : -1;
+  const notices = (m, ...watched) => {
+    if (!rolls.has(m)) rolls.set(m, random());
+    const a = from(m), b = to(m), kind = Math.abs(board[a]), far = Math.max(Math.abs((a >> 4) - (b >> 4)), Math.abs((a & 7) - (b & 7)));
+    const hidden = kind === knight ? .1 : kind === pawn || kind === king ? -.1 : .04 * (far - 1);
+    return rolls.get(m) < sight - hidden + (watched.includes(a) || watched.includes(b) ? .25 : 0);
+  };
+  const plain = m => {
+    if (board[to(m)] || becomes(m)) return false;
+    game.play(m);
+    const { check } = game;
+    game.back();
+    return !check;
+  };
+  const known = game.check ? moves : moves.filter(m => plain(m) || notices(m, last));
+  const ranked = (known.length ? known : moves).map(m => ({ m, score: 0, tempted: whim * random() }));
+  const pick = () => {
+    const { m, score } = ranked.reduce((best, each) => each.score + each.tempted > best.score + best.tempted ? each : best);
+    Object.assign(found, { move: m, score });
+  };
+  for (let deep = 2; deep <= depth; deep++) {
+    const scores = ranked.map(({ m }) => {
+      game.play(m);
+      const answers = game.moves;
+      let score = answers.length ? won : game.check ? won - 1 : 0;
+      if (game.seen() > 1) score = 0;
+      else if (answers.length) {
+        const noticed = answers.filter(each => notices(each, last, to(m)));
+        if (!noticed.length) score = -judge(game);
+        for (const each of mind.order(noticed, 0, 1)) {
+          game.play(each);
+          score = Math.min(score, mind.look(deep - 2, -won, score, 2));
+          game.back();
+        }
+      }
+      game.back();
+      return score;
+    });
+    // It only trusts a look that it got to finish.
+    ranked.forEach((each, i) => each.score = scores[i]);
+    pick();
+  }
+}
+
+// Goes through a game that is over. The scores tell how it stood for white after every move, and the mistakes are your
+// worst moves, with what would have been better. If you won, they also have the worst one of Glint's.
+export function review(played, you, loser, time = 6000) {
+  const game = new Chess(), views = [], most = 1000;
+  const view = limits => game.moves.length ? choose(game, limits) : { score: game.check ? -won : 0 };
+  const go = index => game.play(game.moves.find(m => text(m) === played[index]));
+  // Beyond this, a game is decided anyway.
+  const plain = index => Math.max(-900, Math.min(900, views[index].score));
+  for (let index = 0; index <= played.length; index++) {
+    views.push(view({ depth: 4, time: Math.min(90, time / (played.length + 1)) }));
+    if (index < played.length) go(index);
+  }
+  const worst = side => played.map((each, index) => ({ index, side, cost: plain(index) + plain(index + 1) }))
+    .filter(({ index, cost }) => (index % 2 ? -1 : 1) === side && cost > 100 && text(views[index].move) !== played[index])
+    .sort((a, b) => b.cost - a.cost);
+  const sides = loser === -you ? [you, loser] : [you];
+  // Before it calls something a mistake, it looks again, and deeper.
+  const doubtful = [...new Set(sides.flatMap(side => worst(side).slice(0, 5).flatMap(({ index }) => [index, index + 1])))].sort((a, b) => b - a);
+  for (const index of doubtful) {
+    while (game.past.length > 8 * index) game.back();
+    views[index] = view({ depth: 6, time: 300 });
+  }
+  const mistakes = sides.flatMap(side => worst(side).slice(0, side === you ? 3 : 1)).sort((a, b) => a.index - b.index);
+  return {
+    scores: views.map(({ score }, index) => Math.max(-most, Math.min(most, score)) * (index % 2 ? -1 : 1)),
+    mistakes: mistakes.map(({ index, side }) => ({ index, side, better: text(views[index].move) }))
+  };
 }
 
 // Whether one saved game is more worth keeping than another: one that is under way, and then the longer one.
