@@ -1095,6 +1095,14 @@ function connect() {
   timer = new Timer($('timer'), { onDone: timeUp });
   let saving = false;  // A new event is open in your real calendar.
   planner = new Planner($('plan'), {
+    server: voiceServer,
+    onSaved: event => {
+      calendar.add(event);
+      celebrate();
+      if (talk?.voice) return;
+      say(`Saved in Google Calendar: ${event.title}`);
+      noted = true;
+    },
     onOpen: (where, url) => {
       saving = true;
       window.open(url, '_blank', 'noopener');

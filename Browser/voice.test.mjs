@@ -37,7 +37,10 @@ function glint(more = {}) {
       write: text => text ? {} : { problem: 'Empty.' }, erase: note => changed.push(['erase', note.text]),
       ...Object.fromEntries(['tick', 'remove', 'postpone', 'change'].map(name => [name, (...args) => changed.push([name, ...args.slice(1)])])),
     },
-    planner: { show: event => changed.push(['show', event]), close: () => changed.push(['close']) },
+    planner: {
+      dialog: { open: false }, look: async () => {}, save: async () => { changed.push(['save']); return ''; },
+      show(event) { this.dialog.open = true; this.shown = Date.now(); changed.push(['show', event]); }, close: () => changed.push(['close']), ...more.saves && { direct: true }
+    },
     leave: () => true, game: { tell: () => ({ level: 'Easy', turn: 'the person' }) },
     camera: async open => { changed.push(['camera', open]); return ''; },
     ...more,
@@ -212,6 +215,22 @@ test('an event is only filled in, and never called saved', async () => {
   assert.equal(changed.length, 1);
   await actions('plan_event', { action: 'cancel' });
   assert.deepEqual(changed[1], ['close']);
+});
+
+test('an event is saved only after a yes, and only if Glint can', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 28, 12) });
+  const fill = { action: 'fill', title: 'Tannlege', date: '2026-12-31', time: '10:00' };
+  const { actions, changed } = glint({ saves: true });
+  assert.match((await actions('plan_event', { action: 'save' })).problem, /No form/);
+  assert.match((await actions('plan_event', fill)).note, /ask whether/);
+  assert.match((await actions('plan_event', { action: 'save' })).problem, /not said yes/);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(await actions('plan_event', { action: 'save' }), { saved: true });
+  assert.deepEqual(changed.map(([name]) => name), ['show', 'save']);
+  const other = glint();
+  assert.match((await other.actions('plan_event', fill)).note, /tap Google or Outlook/);
+  t.mock.timers.tick(5000);
+  assert.match((await other.actions('plan_event', { action: 'save' })).problem, /can not save/);
 });
 
 test('notes are written down, and only the one meant is deleted', async () => {

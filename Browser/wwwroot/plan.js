@@ -1,7 +1,7 @@
 import { clock, isoDay, moment, on, two } from './notes.js';
 
-// Glint can only read your calendars, so a new event is filled in here and opens in Google Calendar or Outlook.
-// Nothing exists until you save it there.
+// A new event is filled in here and opens in Google Calendar or Outlook, where you save it. If the voice server has
+// the address of your script at Google, Glint saves it there itself, but only when you say so.
 const minute = 60000, usual = 60;  // Minutes.
 const longest = { title: 200, place: 200 };
 const tidy = (text, most) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, most);
@@ -59,8 +59,11 @@ export const links = {
 
 // The form where you check an event, whether you typed it or asked for it.
 export class Planner {
-  constructor(dialog, { onOpen }) {
-    this.dialog = dialog;
+  direct = false;  // Glint can save by itself.
+
+  constructor(dialog, { server, onOpen, onSaved }) {
+    Object.assign(this, { dialog, server, onSaved, google: dialog.querySelector('[value=google]'), where: dialog.querySelector('.where') });
+    this.usual = this.where.innerHTML;
     this.fields = Object.fromEntries(['title', 'date', 'last', 'time', 'end', 'whole', 'place'].map(name => [name, dialog.querySelector(`[name=${name}]`)]));
     const { fields } = this;
     for (const field of Object.values(fields)) field.addEventListener('input', () => this.#clear());
@@ -77,6 +80,11 @@ export class Planner {
     dialog.querySelector('form').onsubmit = e => {
       const where = e.submitter?.value ?? 'google';
       if (where === 'cancel') return;
+      if (where === 'google' && this.direct) {
+        e.preventDefault();
+        this.save();
+        return;
+      }
       const event = this.read();
       if (event) onOpen(where, links[where](event));
       else e.preventDefault();
@@ -84,7 +92,8 @@ export class Planner {
   }
 
   // An empty one begins at the next half hour, on the day you look at.
-  ask(day = new Date()) {
+  async ask(day = new Date()) {
+    await this.look();
     const half = 30 * minute, next = new Date(Math.ceil((Date.now() + 1) / half) * half);
     const today = isoDay(day) === isoDay(new Date());
     const start = today ? next : new Date(day.getFullYear(), day.getMonth(), day.getDate(), next.getHours(), next.getMinutes());
@@ -104,10 +113,63 @@ export class Planner {
     this.#measure();
     this.#clear();
     this.#arrange();
+    this.#offer();
+    this.shown = Date.now();
     if (!dialog.open) dialog.showModal();
   }
 
   close() { this.dialog.close(); }
+
+  // Asks whether Glint can save by itself. Without an answer, the form still opens your calendar.
+  async look() {
+    if (!this.direct) this.direct = Boolean((await this.#send({}, 1500)).ready);
+  }
+
+  async #send(more, patience) {
+    const passcode = localStorage.getItem('glint-passcode');
+    if (!this.server || !passcode) return {};
+    try {
+      const response = await fetch(new URL('event', this.server), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passcode, ...more }), signal: AbortSignal.timeout(patience)
+      });
+      return await response.json();
+    } catch { return { error: 'unsure' }; }
+  }
+
+  #offer(problem) {
+    const { where, google, direct } = this;
+    google.textContent = direct ? 'Save' : 'Google';
+    where.classList.toggle('bad', Boolean(problem));
+    if (problem) where.textContent = problem;
+    else if (direct) where.textContent = 'Saves in your Google calendar. Outlook opens with it filled in.';
+    else where.innerHTML = this.usual;
+  }
+
+  // Saves what the form says now. Resolves to a problem, if any.
+  async save() {
+    if (this.saving) return 'It is being saved already.';
+    const event = this.read();
+    if (!event) return 'Something in the form is missing or wrong.';
+    const { google, dialog } = this, write = event.allDay ? isoDay : plain;
+    this.saving = true;
+    google.textContent = 'Saving…';
+    const buttons = [...dialog.querySelectorAll('button')];
+    for (const button of buttons) button.disabled = true;
+    const { saved, error } = await this.#send({ event: { ...event, start: write(event.start), end: write(event.end) } }, 25000);
+    for (const button of buttons) button.disabled = false;
+    this.saving = false;
+    if (saved) {
+      dialog.close();
+      this.onSaved(event);
+      return '';
+    }
+    // From here on the button opens Google Calendar instead, so that a second try can be seen.
+    this.direct = false;
+    const problem = error === 'unsure' ? 'Google didn’t answer, so it may or may not be saved. Look in Google Calendar before you try again.'
+      : 'Glint couldn’t save it. You can open it in Google instead.';
+    this.#offer(problem);
+    return problem;
+  }
 
   #clear() { for (const field of Object.values(this.fields)) field.setCustomValidity(''); }
 
