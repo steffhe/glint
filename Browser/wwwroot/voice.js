@@ -52,7 +52,7 @@ async function soon(answer) {
 }
 
 // The place in each list is the page inside the view, counted from the top.
-export function voice({ go, timer, calendar, today, youtube, github, memory, notes, game, capshots, planner, camera, leave }) {
+export function voice({ go, timer, calendar, today, youtube, github, memory, notes, game, capshots, planner, camera, leave, search }) {
   const leaving = async (what, place, most) => {
     if (!today[place]) return { problem: missing[place] };
     const calls = await soon(today.latest(what));
@@ -273,6 +273,12 @@ export function voice({ go, timer, calendar, today, youtube, github, memory, not
       if (!text) return { problem: 'What to search for is missing.' };
       const problem = await youtube.look(text);
       return problem ? { problem } : { videos: youtube.found.slice(0, 4).map(({ name }) => name), note: 'A tap on a video plays it, and Glint stops listening then.' };
+    },
+    // The links go with the answer, so the view stays as it is.
+    search_web: async args => {
+      const { problem, results } = await search(args);
+      if (problem) return { problem };
+      return results.length ? { results: results.map(({ title, url, text, published }) => ({ title, site: new URL(url).hostname, text, published })) } : { problem: 'Nothing was found.' };
     },
     remember: async ({ text }) => {
       const { problem, number } = await memory.remember(String(text ?? ''));

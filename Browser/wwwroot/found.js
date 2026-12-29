@@ -1,34 +1,35 @@
-// What Google Search gave an answer: Google's own search suggestions, unchanged, and links to the sources.
-const secure = link => /^https:\/\//i.test(link ?? '');
+// Looks things up on the web for Glint, through the voice server, and links to the pages with the answer.
+const problems = {
+  missing: 'Web search is not set up yet. The voice server needs a key from Tavily.',
+  quota: 'The free searches are used up for now. They start over on the first of the month.',
+  attempts: 'That was too many tries. They can ask again in a minute.',
+  search: 'What to search for is missing.'
+};
 
-export function results({ suggestions, sources }) {
-  const box = document.createElement('div');
-  box.className = 'found';
-  if (suggestions) {
-    // Google sends ready-made HTML with styles of its own. The shadow keeps those away from the rest of the page,
-    // and nothing in it may run.
-    const holder = document.createElement('div'), page = new DOMParser().parseFromString(suggestions, 'text/html');
-    holder.className = 'google';
-    for (const each of page.querySelectorAll('script,iframe,object,embed,form,base,meta,link')) each.remove();
-    for (const each of page.querySelectorAll('*'))
-      for (const { name, value } of [...each.attributes])
-        if (/^on/i.test(name) || /href$/i.test(name) && !secure(value) && !value.startsWith('#')) each.removeAttribute(name);
-    for (const link of page.querySelectorAll('a')) outward(link);
-    holder.attachShadow({ mode: 'open' }).append(...page.head.childNodes, ...page.body.childNodes);
-    box.append(holder);
-  }
-  for (const { uri, title } of sources.filter(({ uri }) => secure(uri)).slice(0, 5)) {
-    const link = document.createElement('a');
-    link.href = uri;
-    link.textContent = title || new URL(uri).hostname;
-    outward(link);
-    box.append(link);
-  }
-  return box;
+export async function lookUp(server, ask) {
+  let answer;
+  try {
+    const response = await fetch(new URL('search', server), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: localStorage.getItem('glint-passcode'), ...ask })
+    });
+    answer = await response.json();
+    if (response.ok && Array.isArray(answer.results)) return answer;
+  } catch (error) { console.warn('Search', error); }
+  return { problem: problems[answer?.error] ?? 'The search did not answer.' };
 }
 
-// Opens beside Glint, so the conversation goes on.
-function outward(link) {
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
+// One link for each site.
+export function links(results) {
+  const box = document.createElement('div'), seen = new Set();
+  box.className = 'found';
+  for (const { url, title } of results) {
+    if (!/^https?:\/\//i.test(url)) continue;
+    const site = new URL(url).hostname.replace(/^www\./, '');
+    if (seen.has(site)) continue;
+    seen.add(site);
+    // Opens beside Glint, so the conversation goes on.
+    box.append(Object.assign(document.createElement('a'), { href: url, title, textContent: site, target: '_blank', rel: 'noopener noreferrer' }));
+  }
+  return box;
 }

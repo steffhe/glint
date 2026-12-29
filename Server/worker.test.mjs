@@ -66,14 +66,55 @@ test('Gemini knows the day and answers in the language it hears', async () => {
   assert.match(text, /English and Norwegian bokmål/);
 });
 
-test('Gemini can search the web, unless Google turned that down', async () => {
-  const opened = async body => JSON.parse((await ask({ passcode: 'sparkle', ...body })).calls[0].body).bidiGenerateContentSetup;
-  const usual = await opened({}), plain = await opened({ plain: true });
-  assert.deepEqual(usual.tools[1], { googleSearch: {} });
-  assert.match(usual.systemInstruction.parts[0].text, /You can search the web/);
-  assert.equal(plain.tools.length, 1);
-  assert.match(plain.systemInstruction.parts[0].text, /cannot search the web right now/);
-  assert.deepEqual((await opened({ plain: 'yes' })).tools, usual.tools);
+test('Gemini can search the web when there is a key for it', async () => {
+  const opened = async use => JSON.parse((await ask({ passcode: 'sparkle' }, { use })).calls[0].body).bidiGenerateContentSetup;
+  const names = ({ tools }) => tools.flatMap(({ functionDeclarations }) => functionDeclarations.map(({ name }) => name));
+  const without = await opened(env), ready = await opened({ ...env, TAVILY_API_KEY: 'hidden-key' });
+  assert.ok(names(ready).includes('search_web'));
+  assert.match(ready.systemInstruction.parts[0].text, /You can search the web/);
+  assert.ok(!names(without).includes('search_web'));
+  assert.match(without.systemInstruction.parts[0].text, /You cannot search the web/);
+});
+
+test('a web search needs the passcode, and its key stays secret', async t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const use = { ...env, TAVILY_API_KEY: ' hidden-key\n' };
+  const page = { title: 'Stafett', url: 'https://www.nrk.no/1', content: ' Norge  vant. ' + 'x'.repeat(5000), score: 1 };
+  const google = () => Response.json({ results: [page, { title: 'Bad', url: 'javascript:1', content: '' }], request_id: 'r' });
+  const search = (body, options) => ask({ passcode: 'sparkle', ...body }, { path: 'search', use, google, ...options });
+
+  const found = await search({ search: 'stafett i går', news: true, recent: 'week', local: true });
+  assert.equal(found.calls[0].url, 'https://api.tavily.com/search');
+  assert.equal(found.calls[0].headers.Authorization, 'Bearer hidden-key');
+  assert.deepEqual(JSON.parse(found.calls[0].body), { query: 'stafett i går', max_results: 5, search_depth: 'basic', topic: 'news', time_range: 'week' });
+  const { results } = JSON.parse(found.text);
+  assert.equal(results.length, 1);
+  assert.deepEqual({ ...results[0], text: '' }, { title: 'Stafett', url: 'https://www.nrk.no/1', text: '' });
+  assert.match(results[0].text, /^Norge vant\. x/);
+  assert.equal(results[0].text.length, 1000);
+
+  assert.equal((await search({ passcode: 'wrong', search: 'x' })).calls.length, 0);
+  assert.equal((await search({ search: ' ' })).response.status, 400);
+  assert.equal((await search({ search: 'x' }, { use: env })).text, '{"error":"missing"}');
+  for (const [status, error] of [[432, 'quota'], [429, 'quota'], [401, 'web'], [500, 'web']])
+    assert.equal((await search({ search: 'secret words' }, { google: () => new Response('hidden-key', { status }) })).text, `{"error":"${error}"}`);
+  assert.doesNotMatch(JSON.stringify(logged.mock.calls.map(({ arguments: all }) => all)), /hidden-key|secret words/);
+});
+
+test('a local search names the country, and does without when Tavily does not know it', async () => {
+  const { web } = await import('./search.js');
+  const sent = [], original = globalThis.fetch;
+  globalThis.fetch = async (_, { body }) => {
+    sent.push(JSON.parse(body).country);
+    return sent.at(-1) === 'svalbard & jan mayen' ? new Response('', { status: 400 }) : Response.json({ results: [] });
+  };
+  try {
+    await web('k', { search: 'pris', local: true }, 'NO');
+    await web('k', { search: 'pris' }, 'NO');
+    await web('k', { search: 'pris', local: true }, 'XX');
+    assert.deepEqual(await web('k', { search: 'pris', local: true }, 'SJ'), { results: [] });
+  } finally { globalThis.fetch = original; }
+  assert.deepEqual(sent, ['norway', undefined, undefined, 'svalbard & jan mayen', undefined]);
 });
 
 test('nothing reaches Google without the passcode', async () => {

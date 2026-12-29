@@ -366,9 +366,15 @@ Glint can also open its views and answer from them. For example:
 
 ### Search the web
 
-Ask about something recent, or anything Glint may not know, such as "Who won the match yesterday?", "When does IKEA close today?" or "Søk opp hva en varmepumpe koster". Gemini decides when to search Google, and answers from what it finds. Real questions get a fuller answer, and small talk stays short. When Google sends them along, its search suggestions and up to five sources are shown with the answer: under it while you write, and above the subtitles while you talk. They open in a new tab. Google's [terms](https://ai.google.dev/gemini-api/terms) want the suggestions shown as they are, and don't allow the results to be kept or learned from, so such an answer is left out of what [Glint remembers](#memory). Google keeps the question and the answer for 30 days.
+Ask about something recent, or anything Glint may not know, such as "Who won the match yesterday?", "When does IKEA close today?" or "Søk opp hva en varmepumpe koster". Gemini decides when to search, and answers from what it finds. Links to the pages are shown with the answer: under it while you write, and above the subtitles while you talk. They open in a new tab. Real questions get a fuller answer, and small talk stays short.
 
-Google lists search as [supported on the free tier](https://aistudio.google.com/docs/pricing) for this model, but [developers report](https://discuss.ai.google.dev/t/gemini-live-google/186904) that a free key gets none, and that Google then says the limit is reached. Glint therefore tries again at once without search. If that works, your browser leaves search out for a day. Glint then talks as usual, and says that it can't look things up if you ask. [AI Studio](https://aistudio.google.com/rate-limit) shows your own limit for search. With billing on, it is 5,000 searches a month and then $14 per 1,000, and then the conversations cost money too.
+The search is [Tavily's](https://www.tavily.com/), because Google's own search in Gemini Live is [reported](https://discuss.ai.google.dev/t/gemini-live-google/186904) not to work with a free key. Let the Worker keep the key:
+
+1. Sign up at [app.tavily.com](https://app.tavily.com/) and copy your API key. The free plan has [1,000 searches a month](https://www.tavily.com/pricing) and needs no card. When they are used up, Glint says so.
+2. In the Worker's **Settings**, under **Variables and Secrets**, add it as a secret named `TAVILY_API_KEY`.
+3. Start a new conversation. Without the key, Glint says that it can't search.
+
+The Worker sends Tavily the words that Gemini searches for, and your country when the question is about where you live. It stores nothing. Tavily's [terms](https://www.tavily.com/terms) let it use searches to improve its services and train AI, so Glint is told to leave out anything private. `Server/search.js` asks Tavily, and `found.js` shows the links.
 
 ### What is sent
 

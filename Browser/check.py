@@ -35,7 +35,7 @@ class FakeGemini:
         self.answers, self.mute, self.written = [], False, []
         self.notes, self.conversations = [], []
         self.searches, self.looked, self.pictures = [], [], []
-        self.searchless = False  # Google refuses web search on a free key, and calls it the limit.
+        self.looks = []  # What was searched for on the web.
         self.linked, self.meeting, self.failed, self.passed = False, None, False, False
         self.shared, self.version = {}, 0
         self.spotify = None
@@ -57,6 +57,7 @@ class FakeGemini:
         page.route("https://voice.test/memory", self.memory)
         page.route("https://voice.test/shared", self.share)
         page.route("https://voice.test/spotify", self.client)
+        page.route("https://voice.test/search", self.search)
         page.route("https://voice.test/agents", self.agents)
         page.route("https://voice.test/push", self.push)
 
@@ -76,6 +77,18 @@ class FakeGemini:
         if ask["passcode"] != "sparkle":
             return route.fulfill(status=401, headers=cors, json=dict(error="passcode"))
         route.fulfill(headers=cors, json=dict(token="auth_tokens/test", model="gemini-4-live"))
+
+    def search(self, route):
+        cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type"}
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=cors)
+        ask = json.loads(route.request.post_data)
+        assert ask["passcode"] == "sparkle"
+        self.looks.append(ask["search"])
+        if ask["search"] == "too many":
+            return route.fulfill(status=503, headers=cors, json=dict(error="quota"))
+        route.fulfill(headers=cors, json=dict(results=[dict(title=site, url=f"https://{site}/sport/{i}", text="Norge vant stafetten.")
+                                                       for i, site in enumerate(["www.nrk.no", "vg.no", "www.nrk.no", "www.langrenn.com", "www.aftenposten.no"])]))
 
     def push(self, route):
         cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type"}
@@ -250,8 +263,6 @@ class FakeGemini:
         message = json.loads(text)
         if "setup" in message:
             self.setup = message["setup"]
-            if self.searchless and not self.asked[-1].get("plain"):
-                return self.socket.close(code=1011, reason="You exceeded your current quota")
             self.send(setupComplete={})
             self.send(sessionResumptionUpdate=dict(newHandle=f"handle-{self.connections}", resumable=True))
             return
@@ -2223,60 +2234,69 @@ def petting(page, name):
 
 
 def by_search(page, name, press, gemini):
-    """What Google wants shown with an answer from the web, while you talk and while you write."""
-    snippet = """<style>.container{display:flex;align-items:center;box-sizing:border-box;min-height:48px;padding:8px 12px;border-radius:8px;
-        background:#1f1f1f;box-shadow:0 0 0 1px #ffffff26;font:14px sans-serif}.carousel{display:flex;gap:8px;overflow:auto;white-space:nowrap}
-        .chip{padding:5px 16px;border:1px solid #3c4043;border-radius:16px;background:#2c2c2c;color:#fff;text-decoration:none}</style>
-        <div class="container" onclick="window.broken = 1"><img hidden src="x:" onerror="window.broken = 1"><script>window.broken = 1</script><div class="carousel">
-        <a class="chip" href="https://www.google.com/search?q=ski">skiskyting stafett resultat</a><a class="chip" href="javascript:window.broken=1">verdenscup skiskyting</a></div></div>"""
-    links = [dict(web=dict(uri="https://example.com/1", title="nrk.no")), dict(web=dict(uri="https://example.com/2", title="vg.no")), dict(web=dict(uri="javascript:alert(1)", title="bad"))]
-    metadata = dict(searchEntryPoint=dict(renderedContent=snippet), groundingChunks=links)
-    answer = "Norge vant stafetten i går, foran Frankrike og Sverige."
+    """Glint looks something up, and links to the pages with the answer, while you talk and while you write."""
+    answer, sites = "Norge vant stafetten i går, foran Frankrike og Sverige.", ["nrk.no", "vg.no", "langrenn.com", "aftenposten.no"]
+    strip, rows = page.locator("#found"), page.locator("#words .glint .found")
     gemini.mute = True
-    found, written = page.locator("#found .found"), page.locator("#words .glint .found")
+    def look(search):
+        look.count += 1
+        ident = f"look-{look.count}"
+        gemini.send(toolCall=dict(functionCalls=[dict(id=ident, name="search_web", args=dict(search=search, news=True))]))
+        for _ in range(100):
+            found = [each for each in gemini.answers if each["id"] == ident]
+            if found:
+                return found[0]["response"]["result"]
+            page.wait_for_timeout(50)
+        raise AssertionError("No answer to the search")
+    look.count = len(gemini.looks)
     def check(box):
-        expect(box.locator("> a")).to_have_text(["nrk.no", "vg.no"])
-        expect(box.locator(".chip")).to_have_count(2)
-        chip = box.locator(".chip").first
-        assert chip.get_attribute("target") == "_blank" and "noopener" in chip.get_attribute("rel")
-        assert box.locator(".chip").last.get_attribute("href") is None
-        assert page.evaluate("window.broken") is None
-        # Nothing lies on top of the link.
-        chip.click(trial=True)
+        expect(box.locator("a")).to_have_text(sites)
+        first = box.locator("a").first
+        assert first.get_attribute("href") == "https://www.nrk.no/sport/0" and first.get_attribute("target") == "_blank" and "noopener" in first.get_attribute("rel")
+        first.click(trial=True)  # Nothing lies on top of it.
     press("#talk")
     expect(page.locator("#talk")).to_have_text("End talk")
     gemini.send(serverContent=dict(inputTranscription=dict(text="Hvem vant stafetten i går?")))
-    gemini.send(serverContent=dict(outputTranscription=dict(text=answer)))
-    gemini.send(serverContent=dict(groundingMetadata=metadata, turnComplete=True))
-    check(found)
-    expect(written).to_be_hidden()
+    # It can say something before it searches. The links stay with the answer.
+    gemini.send(serverContent=dict(outputTranscription=dict(text="La meg sjekke."), turnComplete=True))
+    expect(page.locator("#words p").last).to_have_text("La meg sjekke.")
+    result = look("skiskyting stafett resultat")
+    assert result["results"][0] == dict(title="www.nrk.no", site="www.nrk.no", text="Norge vant stafetten."), result
+    expect(strip).to_be_hidden()
+    gemini.send(serverContent=dict(outputTranscription=dict(text=answer), turnComplete=True))
+    check(strip)
+    expect(rows.first).to_be_hidden()
     page.wait_for_timeout(900)
     page.screenshot(path=f"screens/{name}-search-talk.png")
-    row, line = page.locator("#found").bounding_box(), page.locator("#words").bounding_box()
+    row, line = strip.bounding_box(), page.locator("#words").bounding_box()
     assert row["y"] + row["height"] <= line["y"] + 1, (row, line)
     press("#subtitles")
     page.wait_for_timeout(900)
-    check(found)
-    page.screenshot(path=f"screens/{name}-search-silent.png")
+    check(strip)
     press("#subtitles")
-    # The next answer has nothing to do with it.
+    # What you say next has nothing to do with it.
     gemini.send(serverContent=dict(inputTranscription=dict(text="Takk!")))
+    expect(strip).to_be_hidden()
     gemini.send(serverContent=dict(outputTranscription=dict(text="Bare hyggelig!"), turnComplete=True))
-    expect(page.locator("#found")).to_be_hidden()
+    expect(page.locator("#words p").last).to_have_text("Bare hyggelig!")
+    assert "used up" in look("too many")["problem"]
+    gemini.send(serverContent=dict(outputTranscription=dict(text=" Jeg får ikke søkt nå."), turnComplete=True))
+    expect(page.locator("#words p").last).to_contain_text("ikke søkt")
+    expect(strip).to_be_hidden()
     press("#talk")
     expect(page.locator("#talk")).to_have_text("Talk")
-    page.wait_for_timeout(300)
-    kept = json.dumps(gemini.conversations[-1], ensure_ascii=False)
-    assert "Hvem vant" in kept and "Frankrike" not in kept and "Bare hyggelig" in kept, kept
     press("#pen")
     page.locator("#write input").fill("Hvem vant stafetten i går?")
     page.keyboard.press("Enter")
     page.wait_for_timeout(400)
-    gemini.send(serverContent=dict(outputTranscription=dict(text=answer[:20])))
-    gemini.send(serverContent=dict(groundingMetadata=metadata))
-    gemini.send(serverContent=dict(outputTranscription=dict(text=answer[20:]), turnComplete=True))
+    look("skiskyting stafett resultat")
+    for part in (answer[:20], answer[20:]):
+        gemini.send(serverContent=dict(outputTranscription=dict(text=part)))
+    gemini.send(serverContent=dict(turnComplete=True))
     expect(page.locator("#words .glint").last).to_contain_text(answer)
-    check(written.last)
+    # The one from before is still there.
+    expect(rows).to_have_count(2)
+    check(rows.last)
     page.wait_for_timeout(900)
     page.screenshot(path=f"screens/{name}-search-write.png")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -3316,19 +3336,9 @@ with sync_playwright() as pw:
             heard = gemini.heard
             page.wait_for_timeout(300)
             assert gemini.heard == heard, "Audio was sent after the conversation ended"
-            # The saved passcode starts the next one directly. If only the search is refused, Glint talks without it.
-            gemini.searchless, before = True, len(gemini.asked)
-            press("#talk")
-            expect(talk).to_have_text("End talk", timeout=8000)
-            expect(page.locator("#hint")).to_contain_text("Say hello")
-            assert [ask.get("plain") for ask in gemini.asked[before:]] == [None, True], gemini.asked[before:]
-            press("#talk")
-            expect(talk).to_have_text("Talk")
-            # It remembers that, so the next one starts without a detour. At the free limit it takes a break, then goes on.
+            # The saved passcode starts the next one directly. At the free limit it takes a break, then goes on.
             press("#talk")
             expect(talk).to_have_text("End talk")
-            assert len(gemini.asked) == before + 3, gemini.asked[before:]
-            gemini.searchless = False
             gemini.socket.close(code=1011, reason="You exceeded your current quota")
             expect(page.locator("#hint")).to_contain_text("Catching my breath")
             expect(talk).to_have_text("End talk")

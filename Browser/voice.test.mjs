@@ -43,6 +43,7 @@ function glint(more = {}) {
     },
     leave: () => true, game: { tell: () => ({ level: 'Easy', turn: 'the person' }) }, capshots: { tell: () => ({ person_wins_in_a_row: 2 }) },
     camera: async open => { changed.push(['camera', open]); return ''; },
+    search: async () => ({ results: [{ title: 'Stafett', url: 'https://www.nrk.no/1', text: 'Norge vant.' }] }),
     ...more,
   });
   return { actions, went, todos, changed };
@@ -55,7 +56,7 @@ test('every view and action that Gemini knows exists', async () => {
   try {
     await worker.fetch(new Request('https://voice.example/', {
       method: 'POST', headers: { Origin: 'https://a.example' }, body: '{"passcode":"sparkle"}',
-    }), { ALLOWED_ORIGINS: 'https://a.example', MODEL: 'm', GEMINI_API_KEY: 'k', PASSCODE: 'sparkle', ATTEMPTS: { limit: async () => ({ success: true }) } });
+    }), { ALLOWED_ORIGINS: 'https://a.example', MODEL: 'm', GEMINI_API_KEY: 'k', TAVILY_API_KEY: 'k', PASSCODE: 'sparkle', ATTEMPTS: { limit: async () => ({ success: true }) } });
   } finally { globalThis.fetch = original; }
   const [feeling, ...known] = sent.bidiGenerateContentSetup.tools[0].functionDeclarations;
   assert.equal(feeling.name, 'show_feeling');
@@ -272,4 +273,12 @@ test('the camera opens and closes, and says why when it can not', async () => {
   const blocked = glint({ camera: async () => 'Camera blocked.' });
   assert.deepEqual(await blocked.actions('use_camera', { action: 'open' }), { problem: 'Camera blocked.' });
   assert.ok((await actions('use_camera', {})).problem);
+});
+
+test('a web search tells what the pages say, and keeps the view', async () => {
+  const { actions, went } = glint();
+  assert.deepEqual((await actions('search_web', { search: 'stafett' })).results, [{ title: 'Stafett', site: 'www.nrk.no', text: 'Norge vant.', published: undefined }]);
+  assert.deepEqual(went, []);
+  assert.ok((await glint({ search: async () => ({ results: [] }) }).actions('search_web', { search: 'x' })).problem);
+  assert.deepEqual(await glint({ search: async () => ({ problem: 'Used up.' }) }).actions('search_web', { search: 'x' }), { problem: 'Used up.' });
 });
