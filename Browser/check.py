@@ -2882,6 +2882,9 @@ def by_itself(page, name, press, gemini):
     press("#go [value=remind]")
     expect(train).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#hint")).to_contain_text("Glint tells you to leave at")
+    # It stays when the list has loaded again, which happens right after.
+    page.wait_for_timeout(1500)
+    expect(page.locator("#hint")).to_contain_text("Glint tells you to leave at")
     page.screenshot(path=f"screens/{name}-reminder-set.png")
     page.reload()
     expect(status).to_have_text("Classic", timeout=60000)
