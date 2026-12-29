@@ -15,10 +15,6 @@ NOTES_MODELS = "gemini-3.5-flash-lite gemini-3.1-flash-lite"
 # GEMINI_API_KEY, PASSCODE, GOOGLE_CALENDAR, OUTLOOK_CALENDAR, GOOGLE_EVENTS, GITHUB_TOKEN, YOUTUBE_API_KEY and TAVILY_API_KEY are secrets. Never write them in this file.
 # SPOTIFY_CLIENT_ID is public, but add it as a secret too: a deploy deletes other variables that are missing here.
 
-# Cloudflare builds a preview of every pull request, and that fails without this. It stays empty, so a preview
-# gets none of the settings, secrets or storage above and below, and can't be used for Talk.
-[previews]
-
 [[ratelimits]]
 name = "ATTEMPTS"
 namespace_id = "1001"
