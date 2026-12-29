@@ -70,19 +70,24 @@
           </section>
           <section class="widget" id="today" aria-label="Today">
             <div class="panel" id="overview" role="group" aria-label="Today">
-              <button class="sky">
-                <svg viewBox="0 0 100 80" aria-hidden="true">
-                  <g class="sun"><path d="M50 4L56 15H44ZM82.5 20L76 31 68 23ZM17.5 20L32 23 24 31ZM94 46L83 52V40ZM6 46L17 40V52Z"/><circle cx="50" cy="42" r="22"/></g>
-                  <path class="moon" d="M60 10A27 27 0 1 0 78 50A24 24 0 0 1 60 10Z"/>
-                  <path class="cloud" d="M30 66A14 14 0 0 1 30 38A21 21 0 0 1 70 34A16 16 0 0 1 74 66Z"/>
-                  <g class="rain"><path d="M34 60q5 8 0 11q-5-3 0-11z"/><path d="M51 60q5 8 0 11q-5-3 0-11z"/><path d="M68 60q5 8 0 11q-5-3 0-11z"/></g>
-                  <g class="snow"><circle cx="34" cy="66" r="3.6"/><circle cx="51" cy="66" r="3.6"/><circle cx="68" cy="66" r="3.6"/></g>
-                  <path class="thunder" d="M54 44L40 64H50L46 79L64 57H53L60 44Z"/>
-                </svg>
-                <span></span><span></span>
-              </button>
-              <button class="upcoming event"><i></i><span></span><span></span></button>
-              <div class="todos"></div>
+              <div class="air">
+                <button class="sky">
+                  <svg viewBox="0 0 100 80" aria-hidden="true">
+                    <g class="sun"><path d="M50 4L56 15H44ZM82.5 20L76 31 68 23ZM17.5 20L32 23 24 31ZM94 46L83 52V40ZM6 46L17 40V52Z"/><circle cx="50" cy="42" r="22"/></g>
+                    <path class="moon" d="M60 10A27 27 0 1 0 78 50A24 24 0 0 1 60 10Z"/>
+                    <path class="cloud" d="M30 66A14 14 0 0 1 30 38A21 21 0 0 1 70 34A16 16 0 0 1 74 66Z"/>
+                    <g class="rain"><path d="M34 60q5 8 0 11q-5-3 0-11z"/><path d="M51 60q5 8 0 11q-5-3 0-11z"/><path d="M68 60q5 8 0 11q-5-3 0-11z"/></g>
+                    <g class="snow"><circle cx="34" cy="66" r="3.6"/><circle cx="51" cy="66" r="3.6"/><circle cx="68" cy="66" r="3.6"/></g>
+                    <path class="thunder" d="M54 44L40 64H50L46 79L64 57H53L60 44Z"/>
+                  </svg>
+                  <span></span><span></span>
+                </button>
+                <ol class="hours" aria-label="Weather hour by hour" hidden></ol>
+              </div>
+              <div class="plans">
+                <button class="upcoming event"><i></i><span></span><span></span></button>
+                <div class="todos"></div>
+              </div>
             </div>
             <div class="levels" aria-hidden="true"></div>
           </section>

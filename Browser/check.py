@@ -750,6 +750,42 @@ def swipe(page, direction, touch, vertical=False, start=None):
         page.mouse.up()
 
 
+def scrolling(page):
+    """A notch of the wheel swipes up or down, and lists that scroll keep it for themselves."""
+    def notch(way, x=.5):
+        page.wait_for_timeout(200)
+        box = page.locator("#stage").bounding_box()
+        page.mouse.move(box["x"] + box["width"] * x, box["y"] + box["height"] * .5)
+        page.mouse.wheel(0, 100 * way)
+
+    press = page.locator("#pages button").nth
+    press(1).click()
+    level(page, 1, "clock")
+    notch(1)
+    level(page, 2, "clock")
+    notch(-1)
+    level(page, 1, "clock")
+    notch(-1)
+    level(page, 0, "clock")
+    notch(-1)  # There is nothing further up.
+    page.wait_for_timeout(700)
+    level(page, 0, "clock")
+    expect(press(1)).to_have_attribute("aria-current", "true")
+    # On the face it opens the conversation, which scrolls by itself.
+    press(0).click()
+    page.wait_for_timeout(900)
+    notch(1)
+    writing = "document.body.classList.contains('writing')"
+    page.wait_for_function(writing)
+    page.wait_for_timeout(900)
+    notch(1, .7)
+    page.wait_for_timeout(300)
+    assert page.evaluate(writing), "Scrolling in the conversation closed it"
+    notch(-1, .15)
+    page.wait_for_function("!" + writing)
+    page.wait_for_timeout(900)
+
+
 def follow(page):
     """Waits until the star rests on the dot of the open page."""
     page.wait_for_function("""() => { const dot = document.querySelector('#pages [aria-current=true]').getBoundingClientRect(), at = star();
@@ -807,7 +843,8 @@ class FakeTravel:
         route.fulfill(headers=self.cors, json=dict(properties=dict(timeseries=[dict(
             time=(start + timedelta(hours=hour)).strftime("%Y-%m-%dT%H:%M:%SZ"),
             data=dict(instant=dict(details=dict(air_temperature=2.4 - hour)),
-                      next_1_hours=dict(summary=dict(symbol_code="lightrainshowers_day")))) for hour in range(30)])))
+                      next_1_hours=dict(summary=dict(symbol_code="lightrainshowers_day"), details=dict(precipitation_amount=.4 if hour < 3 else 0))))
+            for hour in range(30)])))
 
 
 def fits(page, label):
@@ -1048,6 +1085,20 @@ def views(page, name, press, touch, at):
     page.wait_for_function("star().burst")
     page.wait_for_timeout(300)
     page.screenshot(path=f"screens/{name}-today.png")
+    # The next twelve hours, and all of it is large enough to read and stays on the stage.
+    hours = page.locator(".hours li")
+    expect(hours).to_have_count(12)
+    expect(hours.nth(0)).to_have_text(re.compile(r"^\d\d:00\s*1°0[.,]4 mm$"))
+    expect(hours.nth(3)).to_have_text(re.compile(r"^\d\d:00\s*−2°$"))
+    expect(hours.nth(11)).to_be_visible()
+    problem = page.evaluate("""() => { const stage = document.getElementById('stage').getBoundingClientRect(), dots = document.querySelector('#today .levels').getBoundingClientRect();
+        for (const each of document.querySelectorAll('#overview :is(button, li, span, b, small)')) {
+            const box = each.getBoundingClientRect(), name = `${each.className} ${each.textContent}`;
+            if (!box.width || !each.textContent) continue;
+            if (box.top < stage.top || box.bottom > stage.bottom || box.left < 0 || box.right > dots.left) return `${name} is outside`;
+            if (parseFloat(getComputedStyle(each).fontSize) < (each.closest('.hours') ? 11.5 : 13)) return `${name} is small`;
+        } }""")
+    assert not problem, problem
     expect(page.locator("#overview .todos")).to_contain_text("Pakke", timeout=5000)
     expect(page.locator("#overview .todos")).not_to_contain_text("Ringe Ola")
     swipe(page, -1, touch, vertical=True)
@@ -3501,6 +3552,7 @@ with sync_playwright() as pw:
             by_itself(page, name, press, gemini)
             on_the_desk(page, name, press)
             if name == "desktop":
+                scrolling(page)
                 two_devices(page, name, press, gemini)
                 stale(browser)
                 without_connection(browser)
