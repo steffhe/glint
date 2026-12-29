@@ -1052,8 +1052,8 @@ def views(page, name, press, touch, at):
     # The next twelve hours, and all of it is large enough to read and stays on the stage.
     hours = page.locator(".hours li")
     expect(hours).to_have_count(12)
-    expect(hours.nth(0)).to_have_text(re.compile(r"^\d\d:001°0[.,]4 mm$"))
-    expect(hours.nth(3)).to_have_text(re.compile(r"^\d\d:00−2°$"))
+    expect(hours.nth(0)).to_have_text(re.compile(r"^\d\d:00\s*1°0[.,]4 mm$"))
+    expect(hours.nth(3)).to_have_text(re.compile(r"^\d\d:00\s*−2°$"))
     expect(hours.nth(11)).to_be_visible()
     problem = page.evaluate("""() => { const stage = document.getElementById('stage').getBoundingClientRect(), dots = document.querySelector('#today .levels').getBoundingClientRect();
         for (const each of document.querySelectorAll('#overview :is(button, li, span, b, small)')) {

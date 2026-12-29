@@ -322,7 +322,7 @@ export class Today {
     this.drawn = drawn;
     this.ahead.classList.toggle('dry', !coming.some(({ rain }) => rain >= .1));
     this.ahead.replaceChildren(...coming.map(({ at, temperature, rain, parts, text }) => {
-      const cell = make('li'), picture = this.sky.querySelector('svg').cloneNode(true);
+      const cell = make('li', ''), picture = this.sky.querySelector('svg').cloneNode(true);
       picture.removeAttribute('aria-hidden');
       picture.setAttribute('role', 'img');
       picture.setAttribute('aria-label', text);
