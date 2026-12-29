@@ -4,7 +4,7 @@
 // the same random numbers give the same match. battle-view.js draws it. Lengths are in units, and a drone is 1.6 wide.
 export const field = { width: 30, height: 22 };
 export const step = 1 / 60, goal = 5, body = .8, full = 3, magazine = 10;
-export const loading = 1, cooling = 2.5, protection = 1.5, away = 2, every = 15, landing = 1.35;
+export const loading = 1, cooling = 1.5, protection = 1.5, away = 1.2, every = 15, landing = 1.35;
 // The forms of the one gun. Damage is in bars of health, and head is how much more a shot through the middle does. The
 // pistol loads again, the others last for one cell. A shotgun's shots go only so far.
 export const forms = {
