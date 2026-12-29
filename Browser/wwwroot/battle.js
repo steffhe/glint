@@ -8,19 +8,19 @@ export const loading = 1, cooling = 2.5, protection = 1.5, away = 2, every = 15,
 // The forms of the one gun. Damage is in bars of health, and head is how much more a shot through the middle does. The
 // pistol loads again, the others last for one cell. A shotgun's shots go only so far.
 export const forms = {
-  pistol: { shots: magazine, pace: .2, damage: 1, head: 1, speed: 17, move: 1, fan: [0] },
-  shotgun: { shots: 7, pace: .5, damage: .6, head: 1, speed: 17, move: 1.05, fan: [0, -.1, .1, -.2, .2], far: 8 },
-  machine: { shots: 30, pace: 1 / 12, damage: .6, head: 1, speed: 17, move: .92, fan: [0] },
-  sniper: { shots: 5, pace: 1, damage: 2, head: 2, speed: 36, move: .85, fan: [0] }
+  pistol: { shots: magazine, pace: .2, damage: 1, head: 1, speed: 25, move: 1, fan: [0] },
+  shotgun: { shots: 7, pace: .5, damage: .6, head: 1, speed: 25, move: 1.05, fan: [0, -.1, .1, -.2, .2], far: 8 },
+  machine: { shots: 30, pace: 1 / 12, damage: .6, head: 1, speed: 25, move: .92, fan: [0] },
+  sniper: { shots: 5, pace: 1, damage: 2, head: 2, speed: 50, move: .85, fan: [0] }
 };
 export const kinds = ['shotgun', 'machine', 'sniper', 'shield', 'repair'];
 export const maps = { orbit: 'Orbital Yard', downtown: 'Downtown', site: 'Test Site 07' };
 export const levels = ['Easy', 'Normal', 'Hard'];
 export const catchTime = .15, lifetime = 15;
-const speed = 6.6, dash = { length: 4 * body, time: 8 * step };
+const speed = 8.5, grip = 12, dash = { length: 4 * body, time: 8 * step };
 export const bolt = { speed: forms.pistol.speed, size: .2 };
 export const head = .45;  // How near the middle a shot has to pass.
-const grab = 2 * body + .35, rear = Math.PI / 3, shove = { damage: .6, speed: 16 };
+const grab = 2 * body + .35, rear = Math.PI / 3, shove = { damage: .6, speed: 21 };
 const reach = body + .55, high = body + .2, pull = 2.8;  // How close a cap or a power-up has to be, also in the air, and from where a cap slides to you.
 const middle = { x: field.width / 2, y: field.height / 2 };
 export const spawns = [[2, 2], [28, 2], [2, 20], [28, 20]].map(([x, y]) => ({ x, y }));
@@ -149,7 +149,7 @@ export class Battle {
       this.grab(drone);
     } else {
       drone.rush = 0;
-      const soft = 1 - Math.exp(-9 * step);
+      const soft = 1 - Math.exp(-grip * step);
       drone.vx += (order.x * way * fast - drone.vx) * soft;
       drone.vy += (order.y * way * fast - drone.vy) * soft;
       drone.x += drone.vx * step;
@@ -322,8 +322,8 @@ export class Battle {
     if (middle) shot.blast?.clean.add(drone.id);
     const clean = middle || Boolean(shot.blast?.clean.has(drone.id));
     drone.health -= damage * (middle ? more : 1);
-    drone.vx += shot.dx / long * 5 * damage || 0;
-    drone.vy += shot.dy / long * 5 * damage || 0;
+    drone.vx += shot.dx / long * 6.5 * damage || 0;
+    drone.vy += shot.dy / long * 6.5 * damage || 0;
     drone.struck = { by: by.id, time: this.time };
     if (drone.health > 1e-6) return this.onEvent('hit', { drone, by, at: shot, clean });
     this.fall(drone, by);
