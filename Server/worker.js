@@ -148,7 +148,7 @@ const actions = [
             'memory: what you know about the person. conversations: what you have talked about before. ' +
             'reminders: everything they will be reminded of. notes: what they asked you to write down. ' +
             'chess: the game they play against you, or against a person on Lichess. Moves are made by touch only. Look here before you say anything about their chess, because you may not help against a person. ' +
-            'capshots: two quick shooting games, the Duel against you and the Arena against you, Zip and Chip, which they play by hand.',
+            'capshots: quick shooting games they play by hand: the Duel against you, the Arena against you, Zip and Chip, and Outbreak, where they hold out against infected drones.',
         },
         date: { type: 'STRING', description: 'Only for events: the first day to list, as YYYY-MM-DD. Leave it out for today.' },
       },
