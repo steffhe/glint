@@ -13,6 +13,10 @@ const faint = 30;  // Weaker sound than this is no voice.
 // It therefore clears by itself, and a shorter conversation stays under it afterwards.
 const pauses = [20000, 20000, 25000], careful = 600000;
 let carefulUntil = 0;
+// Another model has a limit of its own and takes over meanwhile. It allows few requests a day, so the
+// usual one is used again as soon as it can be. These are the times when each of them may be asked again.
+const free = { usual: 0, backup: 0 };
+const recall = 6000;  // Letters of the conversation that the other model gets.
 // Now and then Gemini ends its turn without a word, or goes quiet after a view has answered.
 const nudge = '(A note from the page, not from the person: they have not heard an answer yet. ' +
   'Answer their last message now, in the language they used, without mentioning this note.)';
@@ -66,13 +70,18 @@ export class Talk {
   #held;  // The same, and more, until the connection is ready.
   #farewell;  // When to hang up, once you have said goodbye.
   #last = {};  // How the last words go.
+  #lines = [];  // What was said, for a model that wasn't there. Only the last part is kept.
+  #backup = false;  // Which model this is.
+  #told = false;  // It knows the conversation from those lines.
+  #missed = false;  // What you said last has no answer yet.
   #aloud = false;
   ready = false;
   paused = false;
 
   constructor(server, passcode, { voice = true, handle, before, onWords, onHeard, onFeeling, onAction, onPause, onSlow, onSilent, onEnd }) {
     this.voice = voice;
-    this.#handle = handle;
+    this.#handle = handle?.id && { id: handle.id, backup: handle.backup };
+    this.#lines = handle?.lines ?? [];
     this.#before = before;
     this.#held = before && [];
     this.#server = server;
@@ -88,7 +97,17 @@ export class Talk {
   }
 
   // Lets a later conversation remember this one.
-  get handle() { return this.#handle; }
+  get handle() {
+    return this.#handle || this.#lines.length ? { ...this.#handle, lines: this.#lines } : undefined;
+  }
+
+  #note(who, text, fresh) {
+    const last = this.#lines.at(-1);
+    if (last?.who === who && !fresh) last.text += text;
+    else this.#lines.push({ who, text });
+    let size = this.#lines.reduce((sum, line) => sum + line.text.length, 0);
+    while (size > recall && this.#lines.length > 1) size -= this.#lines.shift().text.length;
+  }
 
   // Reads written answers aloud. Call it from a tap the first time, for Safari.
   set aloud(on) {
@@ -121,6 +140,7 @@ export class Talk {
     this.#busy = this.#owed = true;
     this.#nudges = 0;
     this.#written = text;
+    this.#note('you', text, true);
     this.#acted = false;
     if (this.#socket?.ready) this.#send({ realtimeInput: { text } });
     else this.#waiting.push(text);
@@ -254,13 +274,20 @@ export class Talk {
     if (this.#socket?.ready) this.#socket.send(JSON.stringify(message));
   }
 
-  // Waits when the free limit is reached, for about a minute at most.
-  async #connect(limited = false) {
+  // The backup's limit can be for the whole day, and it may not work at all.
+  #refused() {
+    this.#drop();
+    carefulUntil = Date.now() + careful;
+    if (this.#backup) free.backup = Date.now() + careful;
+    else free.usual = Date.now() + 60000;
+  }
+
+  // Changes model when the free limit is reached. When both have reached it, this waits for about a minute at most.
+  async #connect(refused = false) {
     let tries = 0;
     for (;;) {
-      if (limited) {
-        carefulUntil = Date.now() + careful;
-        this.#drop();
+      const now = Date.now(), backup = now < free.usual && now >= free.backup;
+      if (refused && now < free.usual && !backup) {
         if (tries === pauses.length) throw new TalkError('quota');
         this.paused = true;
         if (!tries) this.#onPause(true);
@@ -268,25 +295,38 @@ export class Talk {
         if (this.#ended) throw new TalkError('stopped');
       }
       try {
-        await this.#open();
+        await this.#open(backup);
         break;
       } catch (error) {
-        if (error.code !== 'quota') throw error;
-        limited = true;
+        // Whatever is wrong with the backup, the usual model may still work.
+        const passing = backup ? ['quota', 'connection', 'gemini', 'missing'] : ['quota'];
+        if (this.#ended || !passing.includes(error.code)) throw error;
+        this.#backup = backup;
+        this.#refused();
+        refused = true;
       }
     }
+    if (!this.#backup) free.usual = 0;
     this.paused = false;
     this.#lastExchange = performance.now();
-    if (tries) this.#onPause(false, this.#busy);
+    if (tries) this.#onPause(false, this.#busy || this.#told && this.#missed);
+    return tries > 0;
   }
 
-  async #open() {
+  async #open(backup) {
     let response;
+    // A handle only works with the model that gave it. The other one is told what was said.
+    const handle = this.#handle?.backup === backup ? this.#handle.id : undefined;
+    const recent = handle ? [] : [...this.#lines];
+    // What is about to be sent again would be there twice.
+    if (this.#waiting.length) while (recent.at(-1)?.who === 'you') recent.pop();
     try {
       response = await fetch(this.#server, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: this.#passcode, handle: this.#handle, careful: Date.now() < carefulUntil }),
+        body: JSON.stringify({ passcode: this.#passcode, 
+          handle, careful: Date.now() < carefulUntil, ...backup && { backup }, ...recent.length && { recent },
+        }),
       });
     } catch { throw new TalkError('server'); }
     const answer = await response.json().catch(() => ({}));
@@ -303,6 +343,9 @@ export class Talk {
         if (message.setupComplete) {
           clearTimeout(timer);
           socket.ready = true;
+          this.#backup = backup;
+          this.#told = recent.length > 0;
+          if (!handle) this.#handle = undefined;
           for (const text of this.#waiting.splice(0)) this.#send({ realtimeInput: { text } });
           resolve();
         } else this.#receive(message);
@@ -320,24 +363,31 @@ export class Talk {
 
   // Google ends each connection after about ten minutes. The handle keeps the memory.
   async #reopen(limited = false) {
+    // The backup should only close when it has said so.
+    const failed = limited || this.#backup && !this.#leaving;
+    this.#missed = this.#owed || this.#lines.at(-1)?.who === 'you';
     this.#leaving = false;
-    this.#drop();
+    if (failed) this.#refused();
+    else this.#drop();
     if (this.#farewell) return this.stop(this.#last.reason);
     if (++this.#failures > 3) return this.stop('connection');
     try {
       // What the limit refused was never answered, and may not be in Gemini's memory.
-      const again = limited && this.#busy && !this.#acted && !this.#waiting.length;
+      const again = failed && this.#busy && !this.#acted && !this.#waiting.length;
       if (again) this.#waiting.push(this.#written);
-      await this.#connect(limited);
-      if (!this.#busy || again) return;
-      // The connection was lost before the answer came.
-      this.#owed = true;
-      this.#expect(2500);
+      const waited = await this.#connect(failed);
+      if (again) return;
+      if (this.#busy || this.#told && this.#missed) {
+        // The connection was lost before the answer came.
+        this.#owed = true;
+        this.#nudges = 0;
+        this.#expect(this.#told ? 0 : 2500);
+      } else if (failed && this.voice && !waited) this.#onPause(false, false);
     } catch (error) { this.stop(error.code ?? 'connection'); }
   }
 
   #receive({ serverContent, toolCall, toolCallCancellation, goAway, sessionResumptionUpdate }) {
-    if (sessionResumptionUpdate?.resumable) this.#handle = sessionResumptionUpdate.newHandle;
+    if (sessionResumptionUpdate?.resumable) this.#handle = { id: sessionResumptionUpdate.newHandle, backup: this.#backup };
     if (goAway) this.#leaving = true;
     const calls = toolCall?.functionCalls ?? [], actions = calls.filter(({ name }) => name !== 'show_feeling');
     for (const call of calls) {
@@ -352,7 +402,10 @@ export class Talk {
       this.#pending.delete(id);
     }
     if (!serverContent) return;
-    if (serverContent.inputTranscription?.text) this.#onHeard(serverContent.inputTranscription.text);
+    if (serverContent.inputTranscription?.text) {
+      this.#note('you', serverContent.inputTranscription.text);
+      this.#onHeard(serverContent.inputTranscription.text);
+    }
     if (serverContent.interrupted) {
       if (this.#farewell && !this.#last.canWait) return this.stop(this.#last.reason);
       this.#farewell = undefined;
@@ -371,6 +424,7 @@ export class Talk {
     if (serverContent.outputTranscription?.text) {
       const { text } = serverContent.outputTranscription, fresh = this.#fresh;
       this.#fresh = false;
+      this.#note('glint', text, fresh);
       this.#answered();
       // Subtitles keep the voice's pace. Whoever writes wants to read right away.
       if (this.voice) this.#cue(() => this.#onWords(text, fresh));
@@ -426,6 +480,9 @@ export class Talk {
         return { problem: 'Something went wrong.' };
       })]);
       clearTimeout(timer);
+      // Another model must not do it once more, or bring back what was forgotten.
+      if (name === 'forget') this.#lines = [];
+      this.#note('glint', `[${name} ${JSON.stringify(args ?? {})}${result?.problem ? ' did not work' : ''}]`, true);
       return { id, name, response: { result } };
     }));
     if (socket !== this.#socket) return;

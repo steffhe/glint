@@ -438,9 +438,9 @@ function heard(text, fresh) {
   resting = setTimeout(rest, 2200);
 }
 
-// The free limit is per minute, so Glint waits and goes on by itself.
+// When both models have reached their free limit, Glint waits and goes on by itself.
 function pause(on, busy) {
-  if (talk.voice) return showTalk('on', on ? 'Catching my breath. I’ll be back within a minute' : 'I’m back! Say that again?');
+  if (talk.voice) return showTalk('on', on ? 'Catching my breath. I’ll be back within a minute' : busy ? 'I’m back!' : 'I’m back! Say that again?');
   if (on) {
     rest();
     line('tip', 'Glint needs a short break for the free limit. The answer comes by itself.', true);

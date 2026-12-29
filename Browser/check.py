@@ -76,7 +76,7 @@ class FakeGemini:
         self.asked.append(ask)
         if ask["passcode"] != "sparkle":
             return route.fulfill(status=401, headers=cors, json=dict(error="passcode"))
-        route.fulfill(headers=cors, json=dict(token="auth_tokens/test", model="gemini-4-live"))
+        route.fulfill(headers=cors, json=dict(token="auth_tokens/test", model="gemini-live-1" if ask.get("backup") else "gemini-4-live"))
 
     def search(self, route):
         cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type"}
@@ -3339,16 +3339,22 @@ with sync_playwright() as pw:
             heard = gemini.heard
             page.wait_for_timeout(300)
             assert gemini.heard == heard, "Audio was sent after the conversation ended"
-            # The saved passcode starts the next one directly. At the free limit it takes a break, then goes on.
+            # The saved passcode starts the next one directly. At the free limit another model takes over. At the limit of both, it takes a break.
             press("#talk")
             expect(talk).to_have_text("End talk")
+            gemini.send(serverContent=dict(outputTranscription=dict(text="Hei igjen!"), turnComplete=True))
+            page.wait_for_timeout(300)
+            gemini.socket.close(code=1011, reason="You exceeded your current quota")
+            expect(page.locator("#hint")).to_contain_text("I’m back")
+            assert gemini.setup == dict(model="models/gemini-live-1") and gemini.asked[-1]["careful"], gemini.asked[-1]
+            assert "handle" not in gemini.asked[-1] and dict(who="glint", text="Hei igjen!") in gemini.asked[-1]["recent"], gemini.asked[-1]
             gemini.socket.close(code=1011, reason="You exceeded your current quota")
             expect(page.locator("#hint")).to_contain_text("Catching my breath")
             expect(talk).to_have_text("End talk")
             page.screenshot(path=f"screens/{name}-break.png")
             if name == "desktop":
                 expect(page.locator("#hint")).to_contain_text("I’m back", timeout=25000)
-                assert gemini.asked[-1]["careful"] and gemini.asked[-1]["handle"], gemini.asked[-1]
+                assert gemini.setup == dict(model="models/gemini-4-live") and gemini.asked[-1]["recent"], gemini.asked[-1]
             press("#talk")
             expect(talk).to_have_text("Talk")
             page.evaluate("""() => { navigator.mediaDevices.getUserMedia =

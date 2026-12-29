@@ -4,7 +4,7 @@
 // what Glint remembers, how your AI coding sessions are doing, and the reminders, notes, to-dos, chess
 // and YouTube lists your devices share. It also sends notifications to the devices that want them,
 // and hands your devices the Client ID of your Spotify app, which is not a secret.
-import { heard, learn, recall, told } from './memory.js';
+import { heard, learn, recall, resumed, told } from './memory.js';
 export { Memory } from './memory.js';
 import { share } from './shared.js';
 export { Shared } from './shared.js';
@@ -444,6 +444,10 @@ export default {
     }
     if (!env.GEMINI_API_KEY) return reply(503, { error: 'setup' });
 
+    // The page asks for the backup while the usual model has no free tokens left.
+    const model = ask.backup === true ? env.BACKUP_MODEL : env.MODEL;
+    if (!model) return reply(404, { error: 'missing' });
+
     // Without its memory, Glint can still talk.
     const known = env.MEMORY && await recall(env).catch(error => console.error('No memory', error.message));
 
@@ -454,14 +458,14 @@ export default {
       body: JSON.stringify({
         expireTime: new Date(Date.now() + 15 * 60e3).toISOString(),
         newSessionExpireTime: new Date(Date.now() + 60e3).toISOString(),
-        bidiGenerateContentSetup: setup(env.MODEL, typeof handle === 'string' ? handle : undefined, timeZone, known?.notes, careful === true, Boolean(env.TAVILY_API_KEY)),
+        bidiGenerateContentSetup: setup(model, typeof handle === 'string' ? handle : undefined, timeZone, known?.notes, careful === true, Boolean(env.TAVILY_API_KEY), heard(ask.recent)),
       }),
     });
     if (!response.ok) {
       console.error('Gemini refused a token', response.status, await response.text());
       return reply(response.status === 429 ? 503 : 502, { error: response.status === 429 ? 'quota' : 'gemini' });
     }
-    return reply(200, { token: (await response.json()).name, model: env.MODEL });
+    return reply(200, { token: (await response.json()).name, model });
   },
 };
 
@@ -514,14 +518,14 @@ async function videos(key, ask, country, reply) {
   }
 }
 
-function setup(model, handle, timeZone, notes, careful, search) {
+function setup(model, handle, timeZone, notes, careful, search, recent) {
   return {
     model: `models/${model}`,
     // Small print is only readable in high resolution. It takes about 530 tokens a picture, and the page sends few.
     generationConfig: { responseModalities: ['AUDIO'], mediaResolution: 'MEDIA_RESOLUTION_HIGH' },
     // Also counts a picture that arrives just before or after the words it belongs to.
     realtimeInputConfig: { turnCoverage: 'TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO' },
-    systemInstruction: { parts: [{ text: [persona, search ? searching : unable, today(timeZone), ...notes ? [told(notes, timeZone)] : []].join('\n') }] },
+    systemInstruction: { parts: [{ text: [persona, search ? searching : unable, today(timeZone), ...notes ? [told(notes, timeZone)] : [], ...recent.length ? [resumed(recent)] : []].join('\n') }] },
     tools: [{ functionDeclarations: [showFeeling, ...actions, ...search ? [searchWeb] : []] }],
     outputAudioTranscription: {},
     // What you say, in words, so that Glint can remember it.
