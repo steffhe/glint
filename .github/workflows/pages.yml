@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+# One at a time on main, so an older version never lands on top of a newer one. Pull requests don't wait.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
+
 jobs:
   build:
     runs-on: ubuntu-latest

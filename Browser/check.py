@@ -3435,7 +3435,7 @@ with sync_playwright() as pw:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda msg: print(msg.type, msg.text[:500]) if msg.type in ("error", "warning") else None)
         page.on("response", lambda response: errors.append(str(response.status) + " " + response.url)
-                if response.status >= 400 and not re.search(r"voice\.test|\.spotify\.com", response.url) else None)
+                if response.status >= 400 and not re.search(r"voice\.test|\.spotify\.com|//lichess\.org/api/games/user/nobody\?", response.url) else None)
         gemini = FakeGemini(page)
         # Where the star is, and whether it is in pieces.
         page.add_init_script("""window.star = () => { const [main, ...pieces] = document.querySelectorAll('#companion svg'), box = main.getBoundingClientRect();
