@@ -99,9 +99,13 @@ The chances you missed become puzzles. When a game is over, or you leave it for 
 
 **Puzzles** also has a place for your username on [Lichess](https://lichess.org) and Chess.com. Glint then asks for your games there, at most once an hour while you look at the board: the last ten the first time, and the new ones after that. It makes puzzles from them in your browser. Both sites give anyone's finished games to whoever asks, so there is no login, and only your username is sent. When you have solved your own, or whenever you choose **From Lichess**, Glint gets one of Lichess's puzzles, as hard as you want. Those are not kept. `sites.js` talks to the two sites.
 
+**Play a person**, also under **New game**, plays real people on this board through Lichess. You log in on Lichess's own page, which lets Glint play games for you and nothing else, and the login stays in your browser until you log out. Then find an opponent, who may be anyone, or ask a friend by username. Lichess only pairs strangers for games of about ten minutes or more this way. While you look at the board you can also be asked for a game yourself. Both clocks stand by the board, and **Options** has the draw and giving up. If the connection breaks or you reload, Glint finds its way back to the game, and a move you made meanwhile is sent when it can be. Your game against Glint waits, as it does for puzzles.
+
+Glint gives no hints and no opinion there, in **Talk** either, because [Lichess forbids all help](https://lichess.org/page/fair-play). When the game is over, you can look back at it as usual. `lichess.js` talks to Lichess, and `match.js` is the game on the board.
+
 On every level but the highest, Glint overlooks things as a person would: a piece it could take, or an answer that spoils its plan. The lower the level, the more it misses.
 
-Glint plays by itself on your device, without a chess service or an account, so it also works offline once the page has loaded. The rules and its way of thinking are in `chess.js`, which runs in a worker (`thinker.js`), and the board is in `game.js`. `sound.js` makes the sounds. In a conversation you can ask how the game is going, but moves are made by touch only.
+Glint plays by itself on your device, without a chess service or an account, so that game also works offline once the page has loaded. The rules and its way of thinking are in `chess.js`, which runs in a worker (`thinker.js`), and the board is in `game.js`. `sound.js` makes the sounds. In a conversation you can ask how the game is going, but moves are made by touch only.
 
 ### Capshots
 

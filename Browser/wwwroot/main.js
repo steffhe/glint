@@ -24,6 +24,8 @@ import { Memory } from './memory.js';
 import { Notes } from './notes.js';
 import { Planner } from './plan.js';
 import { Game } from './game.js';
+import { Lichess } from './lichess.js';
+import { Match } from './match.js';
 import { Capshots } from './capshots.js';
 import { sound } from './sound.js';
 import { voice } from './voice.js';
@@ -42,7 +44,7 @@ const touch = $('touch');
 const exit = $('exit');
 const loading = $('loading');
 const preference = matchMedia('(prefers-reduced-motion: reduce)');
-let reduced = preference.matches, bare = false, api, frame, last, exitTimer, pager, clock, nightClock, calendar, timer, today, player, github, youtube, memory, notes, game, capshots, keypad, focus, actions, alerts, star, sync, undo, agents, push, camera, ear, planner, day, desk;
+let reduced = preference.matches, bare = false, api, frame, last, exitTimer, pager, clock, nightClock, calendar, timer, today, player, github, youtube, memory, notes, game, match, capshots, keypad, focus, actions, alerts, star, sync, undo, agents, push, camera, ear, planner, day, desk;
 
 function options() {
   api.Options(reduced);
@@ -79,7 +81,7 @@ function hint() {
     case keys: return last ? 'Swipe down for more keys · Hold one to change it' : 'Swipe up for more keys · Hold one to change it';
     case code: return !github.data ? 'Swipe for more' : at < 1 ? 'Swipe up for builds and pull requests' : 'Tap one to open it on GitHub';
     case mind: return !memory.notes ? 'Swipe for more' : at < memory.talks ? 'Swipe up for what we’ve talked about' : 'Swipe down for what I know about you';
-    case table: return game.puzzle ? game.puzzle.done ? 'Tap Glint to go on' : 'Find the best move · Tap Glint for a hint' : game.tour ? 'Swipe the board · Tap Glint for the next mistake' : 'Tap or drag a piece to move it · Tap Glint for a hint';
+    case table: return game.match ? game.match.live ? 'Tap or drag a piece to move it · Glint can’t help here' : 'A game on Lichess' : game.puzzle ? game.puzzle.done ? 'Tap Glint to go on' : 'Find the best move · Tap Glint for a hint' : game.tour ? 'Swipe the board · Tap Glint for the next mistake' : 'Tap or drag a piece to move it · Tap Glint for a hint';
     case arena: return capshots.hint;
     default: return notice.hidden || folding ? pager.order.length > 1 ? welcome : 'Tap the star for faces and pages' : 'Tap the alert to open it · Swipe it up to put it away';
   }
@@ -707,7 +709,7 @@ function working() {
     case keys: return today.busy > 0 || Boolean(github.glanced && github.asking && !github.data);
     case code: return Boolean(github.asking && !github.data);
     case mind: return Boolean(memory.loading && !memory.notes);
-    case table: return Boolean(game.thinking);
+    case table: return Boolean(game.thinking || game.match?.busy);
   }
   return false;
 }
@@ -1388,6 +1390,7 @@ function connect() {
     newDialog: $('new-game'), puzzleDialog: $('puzzles'), crownDialog: $('crown'), shown: () => pager?.page === table, onFeel: (...felt) => play(table, ...felt),
     // Glint would hear it and wonder what it was.
     onSound: name => { if (!talk?.voice && !mic) sound(name); },
+    onPerson: () => match.open(),
     // It keeps an eye on the piece you take and on its own.
     onLook: square => {
       if (pager.page !== table) return;
@@ -1397,6 +1400,12 @@ function connect() {
       glance = setTimeout(() => api.Select('release'), 1200);
     }
   });
+  match = new Match(game, new Lichess(), {
+    dialog: $('person'), optionsDialog: $('match-options'), inviteDialog: $('invite'), onOpen: () => open('chess'),
+    // Your games there can become puzzles.
+    onName: name => { if (!game.names.lichess?.name) game.rename('lichess', name); }
+  });
+  game.onShown = () => match.listen();
   capshots = new Capshots($('capshots'), {
     // The round stops while something else has the screen.
     shown: () => pager?.page === arena && pager.position === pager.target && !night && !choosing() && !document.hidden && !document.querySelector('dialog[open]'),
@@ -1581,8 +1590,14 @@ function connect() {
       return Boolean(talk?.voice);
     },
     camera: async open => open && !talk?.voice ? 'The camera only works while they talk with you out loud.' : look(open, true) });
-  if (new URLSearchParams(location.search).has('state')) visit(music);
-  player.returned();
+  if (Lichess.returning) {
+    visit(table);
+    match.returned();
+  } else {
+    if (new URLSearchParams(location.search).has('state')) visit(music);
+    player.returned();
+    match.listen();
+  }
   $('stage').addEventListener('pointerdown', revealExit);
   // The dots of hidden pages are not on the page.
   for (const button of [...document.querySelectorAll('button'), ...dots]) button.disabled = false;

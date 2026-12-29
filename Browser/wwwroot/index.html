@@ -151,6 +151,7 @@
               <button class="undo" aria-label="Take back your move" title="Take back your move"><svg viewBox="0 0 24 24"><path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/></svg></button>
               <button class="train" aria-label="Puzzles from your games" title="Puzzles from your games" hidden><svg viewBox="0 0 24 24"><path d="M4 8h4.5a2.5 2.5 0 1 1 5 0H18v4.5a2.5 2.5 0 1 1 0 5V21H4Z"/></svg></button>
               <button class="new">New game</button>
+              <div class="clocks"><span class="me"><b>You</b><time></time></span><span class="them"><b></b><time></time></span></div>
               <div class="past">
                 <div></div>
                 <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path/></svg>
@@ -492,7 +493,7 @@
       <p class="record" role="status"></p>
       <label>You play <select name="side"><option value="1">White, and begin</option><option value="-1">Black</option></select></label>
       <label class="switch"><input type="checkbox" name="sound"> Sounds from the board</label>
-      <button type="submit" value="puzzles" class="train"></button>
+      <div class="also"><button type="submit" value="puzzles" class="train"></button><button type="submit" value="person">Play a person</button></div>
       <div class="actions">
         <button type="submit" value="start" class="primary">Start</button>
         <button type="submit" value="cancel">Cancel</button>
@@ -513,6 +514,45 @@
       </div>
       <p class="found" role="status"></p>
       <div class="actions"><button type="submit" value="cancel">Close</button></div>
+    </form>
+  </dialog>
+  <dialog id="person" aria-labelledby="person-title">
+    <form method="dialog">
+      <h2 id="person-title">Play a person</h2>
+      <div class="out">
+        <p>Play real people on this board through Lichess, a free chess site. Glint watches, but gives no hints there.</p>
+        <p class="problem" role="status"></p>
+        <button type="submit" value="login" class="primary">Log in with Lichess</button>
+      </div>
+      <div class="in">
+        <p>You are <b class="who"></b> on Lichess. <button type="button" data-logout>Log out</button></p>
+        <button type="submit" value="resume" class="primary" hidden></button>
+        <label>Time for each <select name="time"></select></label>
+        <label class="switch"><input type="checkbox" name="rated"> Counts for your rating</label>
+        <button type="submit" value="anyone" class="primary" autofocus>Find an opponent</button>
+        <label>Or ask a friend <span><input name="rival" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Lichess username"><button type="submit" value="friend">Ask</button></span></label>
+      </div>
+      <div class="actions"><button type="submit" value="cancel">Close</button></div>
+    </form>
+  </dialog>
+  <dialog id="match-options" aria-labelledby="match-title">
+    <form method="dialog">
+      <h2 id="match-title"></h2>
+      <button type="submit" value="cancel" class="primary">Play on</button>
+      <button type="submit" value="claim">Claim the win</button>
+      <button type="submit" value="takeback">Let them take it back</button>
+      <button type="submit" value="notakeback">Don’t let them</button>
+      <button type="submit" value="draw"></button>
+      <button type="submit" value="nodraw">Turn down the draw</button>
+      <button type="submit" value="abort">Call off the game</button>
+      <button type="submit" value="resign">Give up</button>
+    </form>
+  </dialog>
+  <dialog id="invite" aria-labelledby="invite-title">
+    <form method="dialog">
+      <h2 id="invite-title"></h2>
+      <p></p>
+      <div class="actions"><button type="submit" value="accept" class="primary">Play</button><button type="submit" value="decline">No thanks</button></div>
     </form>
   </dialog>
   <dialog id="crown" aria-labelledby="crown-title">

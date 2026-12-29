@@ -1581,6 +1581,195 @@ def chess(page, name, press, touch):
     assert page.evaluate("JSON.parse(localStorage['glint-chess']).played.length") == 0
 
 
+# Stands in for Lichess's live side. Its answers are streams, which page.route can't give.
+lichess_live = """() => {
+    const real = window.fetch, streams = {}, calls = [];
+    window.lichess = { calls, down: false,
+        send: (name, value) => streams[name].enqueue(new TextEncoder().encode(value ? JSON.stringify(value) + '\\n' : '\\n')),
+        close: name => { streams[name].close(); delete streams[name]; }, open: () => Object.keys(streams).sort().join() };
+    window.fetch = async (url, options = {}) => {
+        const path = String(url).startsWith('https://lichess.org/api/') && String(url).slice(24);
+        if (!path || !/^(stream|board|challenge)/.test(path)) return real(url, options);
+        if (options.headers?.Authorization !== 'Bearer lio_test') return new Response('{}', { status: 401 });
+        if (lichess.down) throw new TypeError('Failed to fetch');
+        const name = path === 'stream/event' ? 'events' : path.startsWith('board/game/stream/') ? 'game' : path === 'board/seek' || /^challenge\\/[^/]+$/.test(path) ? 'seek' : '';
+        if (!name) { calls.push(path); return new Response('{"ok":true}'); }
+        if (options.method === 'POST') calls.push(`${path}?${options.body}`);
+        return new Response(new ReadableStream({ start(control) {
+            streams[name] = control;
+            options.signal?.addEventListener('abort', () => { if (streams[name] === control) delete streams[name]; try { control.error(new DOMException('Stopped', 'AbortError')); } catch { } });
+        } }));
+    };
+}"""
+
+
+def person(page, name, press, touch):
+    """A game against a person on Lichess, from logging in to looking back."""
+    line, more, squares = page.locator("#chess p"), page.locator("#chess small"), "#chess .squares"
+    square = lambda at: page.locator(f"{squares} [aria-label^={at}]")
+    tap = lambda at: press(f"{squares} [aria-label^={at}]")
+    button = page.locator("#chess .new")
+    send = lambda stream, value: page.evaluate("([stream, value]) => lichess.send(stream, value)", [stream, value])
+    opened = lambda *names: page.wait_for_function("names => lichess.open() === names", arg=",".join(sorted(names)))
+    calls = lambda: page.evaluate("lichess.calls.splice(0)")
+    cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "*"}
+    asked = {}
+    def login(route):
+        query = {key: value[0] for key, value in parse_qs(urlparse(route.request.url).query).items()}
+        asked.update(query)
+        route.fulfill(status=302, headers={"Location": f"{query['redirect_uri']}?code=liu_test&state={query['state']}"})
+    def token(route):
+        asked[route.request.method] = route.request.post_data or ""
+        route.fulfill(headers=cors, json=dict(token_type="Bearer", access_token="lio_test", expires_in=1))
+    page.route("https://lichess.org/oauth?**", login)
+    page.route("https://lichess.org/api/token", token)
+    page.route("https://lichess.org/api/account", lambda route: route.fulfill(headers=cors, json=dict(username="Someone")))
+    page.add_init_script(f"({lichess_live})()")
+    game = "(JSON.parse(localStorage['glint-chess'] ?? 'null')?.played ?? []).join()"
+    before = page.evaluate(game)
+    press("#chess .new")
+    press("#new-game [value=person]")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-lichess-login.png")
+    press("#person [value=login]")
+    expect(page.locator("#person .who")).to_have_text("Someone", timeout=60000)
+    assert asked["scope"] == "board:play" and "code_verifier=" in asked["POST"] and "state=" not in page.url, (asked, page.url)
+    page.wait_for_timeout(900)
+    page.screenshot(path=f"screens/{name}-lichess-person.png")
+    # It hears of the game you have already, and doesn't take it for the new one.
+    start = lambda id, name: dict(type="gameStart", game=dict(gameId=id, opponent=dict(username=name), speed="rapid", compat=dict(board=True), variant=dict(key="standard")))
+    opened("events")
+    send("events", start("older", "Olga"))
+    expect(page.locator("#person [value=resume]")).to_have_text("Go on against Olga")
+    press("#person [value=anyone]")
+    expect(line).to_have_text("Looking for someone…")
+    expect(more).to_have_text("10 min")
+    opened("events", "seek")
+    assert calls() == ["board/seek?time=10&increment=0&rated=false"]
+    page.wait_for_timeout(500)
+    page.screenshot(path=f"screens/{name}-lichess-seek.png")
+    expect(button).to_have_text("Cancel")
+    state = lambda moves, white=600000, black=600000, **rest: dict(type="gameState", moves=moves, wtime=white, btime=black, winc=0, binc=0, status="started") | rest
+    full = lambda *what, **rest: dict(type="gameFull", id="new", variant=dict(key="standard"), clock=dict(initial=600000, increment=0), rated=False, initialFen="startpos",
+                                     white=dict(id="anna", name="Anna", rating=1012), black=dict(id="someone", name="Someone", rating=990), state=state(*what, **rest))
+    send("events", start("new", "Anna"))
+    opened("events", "game")
+    send("game", full(""))
+    expect(line).to_have_text("Anna is thinking")
+    expect(more).to_have_text("1012 · 10 min")
+    expect(page.locator(f"{squares} .mine")).to_have_count(0)
+    send("game", state("e2e4"))
+    expect(line).to_have_text("Anna: pawn to e4")
+    # You move, and Lichess hears of it.
+    tap("e7")
+    tap("e5")
+    expect(square("e5")).to_have_attribute("aria-label", "e5, black pawn")
+    page.wait_for_function("lichess.calls.length")
+    assert calls() == ["board/game/new/move/e7e5"]
+    send("game", state("e2e4 e7e5"))
+    send("game", state("e2e4 e7e5 d1h5", 590000, 580000))
+    expect(line).to_have_text("Anna: queen to h5")
+    expect(page.locator("#chess .me")).to_have_class(re.compile("runs"))
+    page.wait_for_function("document.querySelector('#chess .me time').textContent < '9:39'")
+    expect(page.locator("#chess .them time")).to_have_text("9:50")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-lichess-game.png")
+    assert page.evaluate("""() => { const stage = document.getElementById('stage').getBoundingClientRect();
+        return [...document.querySelectorAll('#chess > *, #chess .clocks, #chess .new')].every(each => { const box = each.getBoundingClientRect();
+            return box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1 && box.left >= 0 && box.right <= innerWidth; }); }""")
+    # Glint gives no hints here.
+    press("#chess .seat")
+    expect(line).to_have_text("No hints here")
+    expect(page.locator(f"{squares} .chosen")).to_have_count(0)
+    # A draw, which you turn down.
+    send("game", state("e2e4 e7e5 d1h5", 590000, 570000, wdraw=True))
+    expect(line).to_have_text("Anna offers a draw")
+    expect(button).to_have_text("Answer")
+    press("#chess .new")
+    expect(page.locator("#match-options [value=draw]")).to_have_text("Accept the draw")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-lichess-draw.png")
+    press("#match-options [value=nodraw]")
+    page.wait_for_function("lichess.calls.length")
+    assert calls() == ["board/game/new/draw/no"]
+    send("game", state("e2e4 e7e5 d1h5", 590000, 565000))
+    # The connection breaks in the middle of your move. The move arrives when it is back.
+    page.evaluate("lichess.down = true")
+    page.evaluate("lichess.close('game')")
+    expect(line).to_have_text("Lost the connection")
+    tap("b8")
+    tap("c6")
+    page.wait_for_timeout(500)
+    assert calls() == []
+    page.evaluate("lichess.down = false")
+    opened("events", "game")
+    page.wait_for_function("lichess.calls.length")
+    assert calls() == ["board/game/new/move/b8c6"]
+    send("game", full("e2e4 e7e5 d1h5 b8c6", 585000, 560000))
+    expect(line).to_have_text("Anna is thinking")
+    # After a reload you are back in the game, on whatever page Glint opens.
+    page.reload()
+    page.wait_for_selector("#status:text-is('Classic')", state="attached")
+    if page.locator('#pages [aria-label="Chess"]').get_attribute("aria-current") != "true":
+        page.evaluate("""() => document.querySelector('#pages [aria-label="Chess"]').click()""")
+    page.wait_for_function("lichess.open().includes('game')")
+    send("game", full("e2e4 e7e5 d1h5 b8c6 f1c4", 580000, 555000))
+    expect(line).to_have_text("Anna: bishop to c4")
+    send("game", dict(type="opponentGone", gone=True, claimWinInSeconds=1))
+    expect(line).to_have_text("Anna has left")
+    expect(button).to_have_text("Claim")
+    send("game", dict(type="opponentGone", gone=False))
+    expect(button).to_have_text("Options")
+    tap("g8")
+    tap("f6")
+    page.wait_for_function("lichess.calls.length")
+    send("game", state("e2e4 e7e5 d1h5 b8c6 f1c4 g8f6"))
+    send("game", state("e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f7", status="mate", winner="white"))
+    page.evaluate("lichess.close('game')")
+    expect(line).to_have_text("Checkmate. Anna won")
+    expect(page.locator("#chess .fallen")).to_have_count(1)
+    page.wait_for_timeout(3600)
+    page.screenshot(path=f"screens/{name}-lichess-over.png")
+    # Now Glint may help you look back.
+    press("#chess .seat")
+    expect(more).to_have_text(re.compile("^Your mistake"), timeout=20000)
+    press("#chess .new")
+    expect(button).to_have_text("New game")
+    assert page.evaluate(game) == before
+    # Someone asks you.
+    calls()
+    challenge = dict(id="asked", challenger=dict(name="Bo", rating=800), variant=dict(key="standard"), rated=False, speed="rapid", timeControl=dict(type="clock", limit=600, increment=5))
+    page.wait_for_function("lichess.open() === 'events'")
+    send("events", dict(type="challenge", challenge=challenge, compat=dict(board=True)))
+    expect(page.locator("#invite h2")).to_have_text("Bo wants to play")
+    expect(page.locator("#invite p")).to_have_text("Rated 800. 10 min + 5 s a move, just for fun.")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-lichess-invite.png")
+    press("#invite [value=decline]")
+    page.wait_for_function("lichess.calls.length")
+    assert calls() == ["challenge/asked/decline"]
+    # A friend says no.
+    press("#chess .new")
+    press("#new-game [value=person]")
+    page.locator("#person [name=rival]").fill("Bo")
+    press("#person [value=friend]")
+    expect(line).to_have_text("Waiting for Bo…")
+    page.wait_for_function("lichess.open().includes('seek')")
+    send("seek", dict(done="declined"))
+    page.evaluate("lichess.close('seek')")
+    expect(line).to_have_text("They said no")
+    press("#chess .new")
+    expect(button).to_have_text("New game")
+    press("#chess .new")
+    press("#new-game [value=person]")
+    press("#person [data-logout]")
+    expect(page.locator("#person [value=login]")).to_be_visible()
+    page.wait_for_timeout(300)
+    assert "DELETE" in asked, "Lichess was not told of the logout"
+    press("#person [value=cancel]")
+    page.wait_for_function("lichess.open() === ''")
+
+
 def capshots(page, name, press, touch):
     """A round against a Glint that is hard to beat: shoot, leave, come back and lose."""
     line, platform = page.locator("#capshots p"), page.locator("#capshots .arena")
@@ -2087,6 +2276,7 @@ def widgets(page, name, press, gemini):
     swipe(page, -1, touch)
     at(9)
     chess(page, name, press, touch)
+    person(page, name, press, touch)
 
     swipe(page, -1, touch)
     at(10)

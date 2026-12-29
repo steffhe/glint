@@ -29,6 +29,9 @@ export function follow(moves) {
   return played;
 }
 
+// Finds a move by its squares. Castling can also be written as the king taking its own rook.
+export const step = (game, each) => game.moves.find(one => text(one) === each) ?? read(game, { h: 'O-O', a: 'O-O-O' }[each[2]] ?? '');
+
 const same = (a, b) => a?.toLowerCase() === b.toLowerCase();
 
 // Your newest games that began after since, with the oldest first.
@@ -68,8 +71,7 @@ export async function puzzle(difficulty, ask = fetch) {
   const { fen } = game, line = [last];
   go(last);
   for (const each of solution) {
-    // Castling can also be written as the king taking its own rook.
-    const m = game.moves.find(one => text(one) === each) ?? read(game, { h: 'O-O', a: 'O-O-O' }[each[2]] ?? '');
+    const m = step(game, each);
     line.push(text(m));
     game.play(m);
   }
