@@ -807,7 +807,8 @@ class FakeTravel:
         route.fulfill(headers=self.cors, json=dict(properties=dict(timeseries=[dict(
             time=(start + timedelta(hours=hour)).strftime("%Y-%m-%dT%H:%M:%SZ"),
             data=dict(instant=dict(details=dict(air_temperature=2.4 - hour)),
-                      next_1_hours=dict(summary=dict(symbol_code="lightrainshowers_day")))) for hour in range(30)])))
+                      next_1_hours=dict(summary=dict(symbol_code="lightrainshowers_day"), details=dict(precipitation_amount=.4 if hour < 3 else 0))))
+            for hour in range(30)])))
 
 
 def fits(page, label):
@@ -1080,6 +1081,20 @@ def views(page, name, press, touch, at):
     page.wait_for_function("star().burst")
     page.wait_for_timeout(300)
     page.screenshot(path=f"screens/{name}-today.png")
+    # The next twelve hours, and all of it is large enough to read and stays on the stage.
+    hours = page.locator(".hours li")
+    expect(hours).to_have_count(12)
+    expect(hours.nth(0)).to_have_text(re.compile(r"^\d\d:00\s*1°0[.,]4 mm$"))
+    expect(hours.nth(3)).to_have_text(re.compile(r"^\d\d:00\s*−2°$"))
+    expect(hours.nth(11)).to_be_visible()
+    problem = page.evaluate("""() => { const stage = document.getElementById('stage').getBoundingClientRect(), dots = document.querySelector('#today .levels').getBoundingClientRect();
+        for (const each of document.querySelectorAll('#overview :is(button, li, span, b, small)')) {
+            const box = each.getBoundingClientRect(), name = `${each.className} ${each.textContent}`;
+            if (!box.width || !each.textContent) continue;
+            if (box.top < stage.top || box.bottom > stage.bottom || box.left < 0 || box.right > dots.left) return `${name} is outside`;
+            if (parseFloat(getComputedStyle(each).fontSize) < (each.closest('.hours') ? 11.5 : 13)) return `${name} is small`;
+        } }""")
+    assert not problem, problem
     expect(page.locator("#overview .todos")).to_contain_text("Pakke", timeout=5000)
     expect(page.locator("#overview .todos")).not_to_contain_text("Ringe Ola")
     swipe(page, -1, touch, vertical=True)

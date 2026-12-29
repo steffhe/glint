@@ -2,13 +2,15 @@ import { Pager } from './pager.js';
 import { hour } from './clock.js';
 import { grow } from './liquid.js';
 import { unsaved } from './notes.js';
-import { findStops, departures, ways, isLine, weather, summary } from './travel.js';
+import { findStops, departures, ways, isLine, weather, summary, ahead } from './travel.js';
 
 const todoKey = 'glint-todo', stopKey = 'glint-stop', stationKey = 'glint-station', goingKey = 'glint-going', walkKey = 'glint-walk';
 const minute = 60000;
 const home = 1;  // The overview, below the trains.
 const perPage = 4;
 const longest = 500;  // As much as the devices can share.
+const hoursAhead = 12;
+const millimetres = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const degree = value => `${value < 0 ? '−' : ''}${Math.abs(value)}°`;
 const below = input => { const { x, y, height } = input.getBoundingClientRect(); return { x: x + 40, y: y + height }; };
@@ -36,6 +38,7 @@ export class Today {
     Object.assign(this, { root, stopDialog, linesDialog, todoDialog, goDialog, next, onNote, onGoing, onDone, onGone, levels: root.querySelector('.levels') });
     this.panel = root.querySelector('#overview');
     this.sky = root.querySelector('.sky');
+    this.ahead = root.querySelector('.hours');
     this.upcoming = root.querySelector('.upcoming');
     this.list = root.querySelector('.todos');
     this.weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
@@ -283,6 +286,7 @@ export class Today {
         this.hours = hours;
         this.weatherAt = Math.max(expires || 0, Date.now() + 10 * minute);
         this.show();
+        if (first) grow(this.ahead.children);
       } else {
         const calls = await departures(stop, what === 'trains', { after: this.walk(stop), chosen: stop.ways });
         if (stop !== this[place]) return;
@@ -322,11 +326,30 @@ export class Today {
       degrees.textContent = degree(temperature);
       words.textContent = `${text}, ${degree(low)} to ${degree(high)}\nMET Norway`;
     }
+    this.showHours();
     const { event, connect } = this.next(), [when, title] = this.upcoming.querySelectorAll('span');
     this.upcoming.disabled = !connect;
     this.upcoming.querySelector('i').className = event?.calendar ?? '';
     when.textContent = event ? this.when(event) : '';
     title.textContent = event?.title ?? (connect ? 'Connect calendars' : 'Nothing coming up');
+  }
+
+  showHours() {
+    const coming = this.hours ? ahead(this.hours, hoursAhead) : [], drawn = JSON.stringify(coming);
+    // The row keeps its place while the weather is on its way.
+    this.ahead.hidden = !this.stop || !coming.length && (Boolean(this.hours) || this.failed.has('weather'));
+    if (drawn === this.drawn) return;
+    this.drawn = drawn;
+    this.ahead.classList.toggle('dry', !coming.some(({ rain }) => rain >= .1));
+    this.ahead.replaceChildren(...coming.map(({ at, temperature, rain, parts, text }) => {
+      const cell = make('li', ''), picture = this.sky.querySelector('svg').cloneNode(true);
+      picture.removeAttribute('aria-hidden');
+      picture.setAttribute('role', 'img');
+      picture.setAttribute('aria-label', text);
+      cell.dataset.parts = parts.join(' ');
+      cell.append(make('span', '', hour.format(at)), picture, make('b', '', degree(temperature)), make('small', '', rain >= .1 ? `${millimetres.format(rain)} mm` : ''));
+      return cell;
+    }));
   }
 
   // The weather right now, in short.
