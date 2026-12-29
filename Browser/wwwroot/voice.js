@@ -194,9 +194,8 @@ export function voice({ go, timer, calendar, today, youtube, github, memory, not
     change_todo: ({ action, text }) => {
       text = String(text ?? '').trim().slice(0, 200);
       go('today', 1);
-      if (action === 'add' && text) today.add(text);
-      else if (action !== 'finish' || !today.finish(text)) return { problem: missing.todo, todos: today.open };
-      return { todos: today.open };
+      const saved = action === 'add' && text ? today.add(text) : action === 'finish' ? today.finish(text) : null;
+      return { ...saved ?? { problem: missing.todo }, todos: today.open };
     },
     change_reminder: ({ action, text, ...when }) => {
       go('notes', 0);

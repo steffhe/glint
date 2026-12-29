@@ -49,16 +49,16 @@ function pad(t, saved = {}) {
     setItem: (name, value) => { if (storage.full) throw new Error('QuotaExceededError'); kept.set(name, value); }
   };
   t.after(() => { delete globalThis.localStorage; });
-  const set = [], done = [];
-  const notes = Object.assign(Object.create(Notes.prototype), { draw() {}, onSet: each => set.push(each.text), onDone: each => done.push(each.text) });
+  const set = [], done = [], gone = [];
+  const notes = Object.assign(Object.create(Notes.prototype), { draw() {}, onSet: each => set.push(each.text), onDone: each => done.push(each.text), onGone: (text, back) => gone.push(back) });
   notes.load();
-  return { notes, storage, set, done };
+  return { notes, storage, set, done, gone };
 }
 
 test('what can not be saved is said, and nothing seems saved', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const soon = Date.now() + 3600000;
-  const { notes, storage, set, done } = pad(t, {
+  const { notes, storage, set, done, gone } = pad(t, {
     'glint-reminders': [{ id: 'a', text: 'Ringe mamma', at: soon }, { id: 'b', text: 'Vanne', at: soon, repeat: 'daily' }], 'glint-notes': [{ id: 'c', text: 'Under matta' }]
   });
   const [call, water] = notes.reminders, [slip] = notes.notes, before = JSON.stringify([notes.reminders, notes.notes]);
@@ -68,7 +68,7 @@ test('what can not be saved is said, and nothing seems saved', t => {
     assert.match(attempt().problem, /couldn’t save/, String(attempt));
     assert.equal(JSON.stringify([notes.reminders, notes.notes]), before, String(attempt));
   }
-  assert.deepEqual([set, done], [[], []]);
+  assert.deepEqual([set, done, gone], [[], [], []]);
   // With room again, the same try works.
   storage.full = false;
   assert.deepEqual(notes.rewrite(notes.notes[0], 'Annet'), {});
@@ -76,4 +76,26 @@ test('what can not be saved is said, and nothing seems saved', t => {
   assert.deepEqual(done, ['Ringe mamma']);
   notes.load();
   assert.equal(notes.notes[0].text, 'Annet');
+});
+
+test('what you deleted comes back to its place, once', t => {
+  const { notes, gone } = pad(t, { 'glint-notes': ['a', 'b', 'c'].map(id => ({ id, text: id })) }), ids = () => notes.notes.map(({ id }) => id).join('');
+  notes.erase(notes.notes[1]);
+  assert.equal(ids(), 'ac');
+  gone[0]();
+  gone[0]();
+  notes.load();
+  assert.equal(ids(), 'abc');
+});
+
+test('a draft waits for you, unless its note was changed elsewhere', t => {
+  const { notes } = pad(t, { 'glint-notes': [{ id: 'a', text: 'Under matta' }] }), [note] = notes.notes;
+  notes.keep(undefined, 'Ny');
+  notes.keep(note, 'Under matta ute');
+  assert.deepEqual([notes.draft(), notes.draft(note)], ['Ny', 'Under matta ute']);
+  notes.rewrite(note, 'I skuret');
+  assert.equal(notes.draft(note), null);
+  notes.keep(note, 'I skuret');
+  notes.keep(undefined, ' ');
+  assert.deepEqual(notes.drafts, {});
 });

@@ -30,6 +30,7 @@ import { Alerts } from './alerts.js';
 import { Agents, tools } from './agents.js';
 import { Star } from './star.js';
 import { Sync } from './sync.js';
+import { Undo } from './undo.js';
 import { Push } from './push.js';
 import { livelier } from './chess.js';
 import { flow, grow, spring } from './liquid.js';
@@ -40,7 +41,7 @@ const touch = $('touch');
 const exit = $('exit');
 const loading = $('loading');
 const preference = matchMedia('(prefers-reduced-motion: reduce)');
-let reduced = preference.matches, bare = false, api, frame, last, exitTimer, pager, clock, nightClock, calendar, timer, today, player, github, youtube, memory, notes, game, capshots, keypad, focus, actions, alerts, star, sync, agents, push, camera, ear, planner, day, desk;
+let reduced = preference.matches, bare = false, api, frame, last, exitTimer, pager, clock, nightClock, calendar, timer, today, player, github, youtube, memory, notes, game, capshots, keypad, focus, actions, alerts, star, sync, undo, agents, push, camera, ear, planner, day, desk;
 
 function options() {
   api.Options(reduced);
@@ -1268,8 +1269,10 @@ function connect() {
       today?.show();
     }
   });
+  undo = new Undo($('undo'), { onNote: note });
+  const gone = (text, back) => undo.offer(text, back);
   today = new Today($('today'), $('stage'), {
-    stopDialog: $('stops'), linesDialog: $('lines-here'), todoDialog: $('todo'), goDialog: $('go'), next: () => calendar.next(), onNote: note,
+    stopDialog: $('stops'), linesDialog: $('lines-here'), todoDialog: $('todo'), goDialog: $('go'), next: () => calendar.next(), onNote: note, onGone: gone,
     onGoing: () => {
       const { at, walk } = today.going;
       timer.prepare();
@@ -1315,7 +1318,8 @@ function connect() {
     }
   });
   notes = new Notes($('notes'), $('stage'), {
-    reminderDialog: $('reminder'), noteDialog: $('note'), enabled: () => pager?.page === pad, onNote: note,
+    reminderDialog: $('reminder'), noteDialog: $('note'), enabled: () => pager?.page === pad, onNote: note, onGone: gone,
+    onTell: message => { if (!talk?.voice) { say(message); noted = true; } },
     onSet: reminder => {
       // The bell must be able to ring, and phones only allow that from a tap.
       timer.prepare();
@@ -1544,7 +1548,7 @@ function connect() {
   }, true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) meet(); });
   sync = new Sync({
-    server: voiceServer, prefer: livelier,
+    server: voiceServer, prefer: livelier, hold: () => undo.open,
     onChange: kinds => {
       if (kinds.includes('todo')) today.refresh();
       if (kinds.includes('reminder') || kinds.includes('note')) notes.refresh();

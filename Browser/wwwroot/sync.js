@@ -57,9 +57,9 @@ export class Sync {
   #seen;
   #looked = 0;
 
-  // onChange gets the kinds that changed on another device.
-  constructor({ server, onChange, prefer, store = localStorage, ask = (...how) => fetch(...how), now = () => performance.now(), hidden = () => document.hidden }) {
-    Object.assign(this, { server, onChange, prefer, store, ask, now, hidden });
+  // onChange gets the kinds that changed on another device. While hold says so nothing is sent, because you may still take it back.
+  constructor({ server, onChange, prefer, hold = () => false, store = localStorage, ask = (...how) => fetch(...how), now = () => performance.now(), hidden = () => document.hidden }) {
+    Object.assign(this, { server, onChange, prefer, hold, store, ask, now, hidden });
   }
 
   start() {
@@ -139,7 +139,7 @@ export class Sync {
       this.#seen = raw;
       this.#at = Math.min(this.#at, Math.max(now + second, this.#last + 5 * second));
     }
-    if (now >= this.#at) return this.run();
+    if (now >= this.#at && !this.hold()) return this.run();
   }
 
   // Back from sleep or another tab: catch up before Glint speaks.

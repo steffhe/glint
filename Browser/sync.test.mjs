@@ -23,14 +23,14 @@ function device(cloud, saved = {}) {
   const store = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value), removeItem: key => void kept.delete(key) };
   let now = 0;
   const changed = [], self = {
-    kept, changed, online: true, during: null,
+    kept, changed, online: true, during: null, hold: false,
     read: key => JSON.parse(kept.get(`glint-${key}`) ?? 'null'), write: (key, value) => kept.set(`glint-${key}`, JSON.stringify(value)),
     texts: key => (self.read(key) ?? []).map(({ text }) => text),
     // Lets two minutes pass, a second at a time.
     async pass(seconds = 120) { for (let i = 0; i < seconds; i++) { now += 1000; await sync.tick(); } }
   };
   const sync = self.sync = new Sync({
-    server: 'https://voice.example/', prefer: livelier, store, now: () => now, hidden: () => false, onChange: kinds => changed.push(...kinds),
+    server: 'https://voice.example/', prefer: livelier, hold: () => self.hold, store, now: () => now, hidden: () => false, onChange: kinds => changed.push(...kinds),
     ask: async (...how) => {
       if (!self.online) throw new TypeError('offline');
       const answer = await cloud.ask(...how);
@@ -113,6 +113,31 @@ test('what you do while an answer is on its way is not lost', async () => {
   await computer.pass();
   assert.deepEqual(phone.texts('todo'), ['b', 'd']);
   assert.deepEqual(computer.texts('todo'), ['b', 'd']);
+});
+
+test('what you delete goes nowhere until you can no longer take it back', async () => {
+  const cloud = server(), phone = device(cloud, { 'glint-todo': [todo('a'), todo('b')] }), computer = device(cloud);
+  await phone.pass();
+  await computer.pass();
+  const before = structuredClone(cloud.kept);
+  phone.hold = true;
+  phone.write('todo', [todo('b')]);
+  await phone.pass(10);
+  assert.deepEqual(cloud.kept, before);
+  phone.write('todo', [todo('a'), todo('b')]);
+  phone.hold = false;
+  await phone.pass();
+  assert.deepEqual(cloud.kept, before);
+  phone.write('todo', [todo('b')]);
+  await phone.pass(8);
+  await computer.pass(31);
+  assert.deepEqual(computer.texts('todo'), ['b']);
+  // Taken back late, it still reaches the others.
+  phone.write('todo', [todo('a'), todo('b')]);
+  await phone.pass(8);
+  await computer.pass(31);
+  assert.deepEqual(computer.texts('todo').sort(), ['a', 'b']);
+  assert.deepEqual(phone.read('todo'), computer.read('todo'));
 });
 
 test('a storage that starts over does not empty the devices', async () => {

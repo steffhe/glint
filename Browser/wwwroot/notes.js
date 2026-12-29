@@ -1,7 +1,7 @@
 import { Pager } from './pager.js';
 import { hour } from './clock.js';
 
-const reminderKey = 'glint-reminders', noteKey = 'glint-notes';
+const reminderKey = 'glint-reminders', noteKey = 'glint-notes', draftKey = 'glint-note-drafts';
 const minute = 60000, perPage = 3;
 export const most = 30;  // Of each kind.
 const longest = { reminder: 120, note: 1000 };
@@ -57,13 +57,13 @@ const read = (key, valid) => {
     return Array.isArray(saved) ? saved.filter(valid) : [];
   } catch { return []; }
 };
-const unsaved = 'This browser couldn’t save that. Its storage may be full.';
+export const unsaved = 'This browser couldn’t save that. Its storage may be full.';
 const goesOff = ({ at, again }) => again ?? at;
 
 // Reminders that go off at a time, with notes to keep below. Both are saved in this browser, and sync.js shares them.
 export class Notes {
-  constructor(root, stage, { reminderDialog, noteDialog, enabled, onNote, onSet, onDone }) {
-    Object.assign(this, { root, reminderDialog, noteDialog, onNote, onSet, onDone, levels: root.querySelector('.levels') });
+  constructor(root, stage, { reminderDialog, noteDialog, enabled, onNote, onTell, onSet, onDone, onGone }) {
+    Object.assign(this, { root, reminderDialog, noteDialog, onNote, onSet, onDone, onGone, levels: root.querySelector('.levels') });
     this.load();
     // A time that has passed may be fine on another day.
     const time = reminderDialog.querySelector('[name=time]');
@@ -75,9 +75,24 @@ export class Notes {
     };
     noteDialog.querySelector('form').onsubmit = e => {
       const value = e.submitter?.value, field = noteDialog.querySelector('textarea'), text = field.value, { edited } = this;
+      onNote();
       if (value === 'remove') this.warn(this.erase(edited));
-      else if (value !== 'cancel' && text.trim() && !this.accept(field, edited ? this.rewrite(edited, text) : this.write(text))) e.preventDefault();
+      else if (value === 'cancel') {
+        if (!this.draft(edited)) return;
+        this.keep(edited, '');
+        this.onGone(edited ? 'Changes dropped' : 'Draft dropped', () => {
+          this.keep(edited, text);
+          this.pen(edited);
+        });
+      } else if (text.trim()) {
+        if (this.accept(field, edited ? this.rewrite(edited, text) : this.write(text))) this.keep(edited, '');
+        else e.preventDefault();
+      }
     };
+    // What you write is kept as you go, also if the page closes.
+    noteDialog.querySelector('textarea').oninput = e => this.keep(this.edited, e.target.value);
+    // Escape, or going back on a phone.
+    noteDialog.oncancel = () => { if (this.draft(this.edited)) onTell(this.edited ? 'Your changes are kept · Tap the note to go on' : 'Your draft is kept · Press + to go on'); };
     // You may try again without changing the text.
     for (const [dialog, field] of [[reminderDialog, '[name=text]'], [noteDialog, 'textarea']])
       dialog.querySelector('form').onclick = () => dialog.querySelector(field).setCustomValidity('');
@@ -187,9 +202,17 @@ export class Notes {
     return saved;
   }
 
-  remove(reminder) {
-    this.reminders = this.reminders.filter(each => each !== reminder);
-    return this.save();
+  remove(reminder) { return this.drop('reminders', reminder, 'Reminder deleted'); }
+
+  drop(list, one, told) {
+    const index = this[list].indexOf(one);
+    this[list] = this[list].filter(each => each !== one);
+    const saved = this.save();
+    if (!saved.problem && index >= 0) this.onGone(told, () => {
+      if (!this[list].some(({ id }) => id === one.id)) this[list].splice(index, 0, one);
+      return this.save();
+    });
+    return saved;
   }
 
   // One that repeats comes back next time. Others stay a few seconds, in case you hit the wrong one.
@@ -247,9 +270,21 @@ export class Notes {
     return this.save();
   }
 
-  erase(note) {
-    this.notes = this.notes.filter(each => each !== note);
-    return this.save();
+  erase(note) { return this.drop('notes', note, 'Note deleted'); }
+
+  // What you had written but not saved, in a new note or in one you were changing. If that one was changed
+  // on another device since, the draft would undo it.
+  draft(note) {
+    const kept = this.drafts[note?.id ?? 'new'];
+    return typeof kept?.text === 'string' && kept.was === note?.text ? kept.text : null;
+  }
+
+  get drafts() { try { return JSON.parse(localStorage.getItem(draftKey)) ?? {}; } catch { return {}; } }
+
+  keep(note, text) {
+    const kept = Object.entries(this.drafts).filter(([id]) => id !== (note?.id ?? 'new') && (id === 'new' || this.notes.some(each => each.id === id)));
+    if (text.trim() && text !== note?.text) kept.push([note?.id ?? 'new', { text, was: note?.text }]);
+    try { localStorage.setItem(draftKey, JSON.stringify(Object.fromEntries(kept))); } catch { /* Then it is only in the form. */ }
   }
 
   // If it can't be saved, everything goes back to what was saved last, so you never see something that is gone after a reload.
@@ -367,10 +402,10 @@ export class Notes {
   }
 
   pen(note) {
-    const { noteDialog } = this;
+    const { noteDialog } = this, draft = this.draft(note);
     this.edited = note;
-    noteDialog.querySelector('h2').textContent = note ? 'Your note' : 'Add note';
-    noteDialog.querySelector('textarea').value = note?.text ?? '';
+    noteDialog.querySelector('h2').textContent = draft ? note ? 'Your unsaved changes' : 'Your draft' : note ? 'Your note' : 'Add note';
+    noteDialog.querySelector('textarea').value = draft ?? note?.text ?? '';
     noteDialog.querySelector('textarea').setCustomValidity('');
     noteDialog.querySelector('[value=remove]').hidden = !note;
     noteDialog.showModal();

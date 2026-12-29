@@ -1,12 +1,14 @@
 import { Pager } from './pager.js';
 import { hour } from './clock.js';
 import { grow } from './liquid.js';
+import { unsaved } from './notes.js';
 import { findStops, departures, ways, isLine, weather, summary } from './travel.js';
 
 const todoKey = 'glint-todo', stopKey = 'glint-stop', stationKey = 'glint-station', goingKey = 'glint-going', walkKey = 'glint-walk';
 const minute = 60000;
 const home = 1;  // The overview, below the trains.
 const perPage = 4;
+const longest = 500;  // As much as the devices can share.
 const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const degree = value => `${value < 0 ? '−' : ''}${Math.abs(value)}°`;
 const below = input => { const { x, y, height } = input.getBoundingClientRect(); return { x: x + 40, y: y + height }; };
@@ -30,8 +32,8 @@ export class Today {
   goingAt = 0;
 
   // next returns { event } from the calendar, or { connect } if there is none yet.
-  constructor(root, stage, { stopDialog, linesDialog, todoDialog, goDialog, next, enabled, onNote, onGoing, onDone }) {
-    Object.assign(this, { root, stopDialog, linesDialog, todoDialog, goDialog, next, onNote, onGoing, onDone, levels: root.querySelector('.levels') });
+  constructor(root, stage, { stopDialog, linesDialog, todoDialog, goDialog, next, enabled, onNote, onGoing, onDone, onGone }) {
+    Object.assign(this, { root, stopDialog, linesDialog, todoDialog, goDialog, next, onNote, onGoing, onDone, onGone, levels: root.querySelector('.levels') });
     this.panel = root.querySelector('#overview');
     this.sky = root.querySelector('.sky');
     this.upcoming = root.querySelector('.upcoming');
@@ -48,10 +50,28 @@ export class Today {
     this.station = saved(stationKey);
     this.sky.onclick = () => this.chooseStop();
     this.upcoming.onclick = () => this.next().connect?.();
+    const field = todoDialog.querySelector('input');
     todoDialog.querySelector('form').onsubmit = e => {
-      const text = todoDialog.querySelector('input').value.trim();
-      if (e.submitter?.value !== 'cancel' && text) this.add(text);
+      const value = e.submitter?.value, text = field.value.trim(), { edited } = this;
+      if (edited) {
+        // Either way, you get back to the list.
+        e.preventDefault();
+        if (value === 'cancel') this.edit(null);
+        else if (value === 'remove') this.accept(this.remove(edited));
+        else this.accept(text ? this.change(edited, text) : { problem: 'Write what it should say, or remove it.' });
+      } else if (value !== 'cancel' && text) {
+        // It stays open for the next one.
+        e.preventDefault();
+        if (!this.accept(this.add(text))) return;
+        field.value = '';
+        field.focus();
+        const list = todoDialog.querySelector('.todos');
+        list.scrollTop = list.scrollHeight;
+      }
     };
+    // You may try again without changing the text.
+    field.oninput = todoDialog.querySelector('.actions').onclick = () => field.setCustomValidity('');
+    todoDialog.onclose = () => this.edit(null);
     goDialog.querySelector('form').onsubmit = e => {
       if (e.submitter?.value === 'remind') this.remind(this.asked, goDialog.querySelector('input').valueAsNumber);
       else if (e.submitter?.value === 'remove') this.go(null);
@@ -343,36 +363,89 @@ export class Today {
     this.draw();
   }
 
-  store() { localStorage.setItem(todoKey, JSON.stringify(this.todos.filter(({ done }) => !done).map(({ id, text }) => ({ id, text })))); }
+  // If it can't be saved, the list goes back to what was saved last. back takes back what that doesn't.
+  store(back) {
+    try {
+      localStorage.setItem(todoKey, JSON.stringify(this.todos.filter(({ done }) => !done).map(({ id, text }) => ({ id, text }))));
+      return {};
+    } catch {
+      back?.();
+      this.restore();
+      return { problem: unsaved };
+    }
+  }
 
   add(text) {
-    this.todos.push({ id: crypto.randomUUID(), text });
-    this.save();
+    this.todos.push({ id: crypto.randomUUID(), text: text.slice(0, longest) });
+    return this.save();
+  }
+
+  change({ id }, text) {
+    const todo = this.todos.find(each => each.id === id);
+    text = text.slice(0, longest);
+    // It may have been ticked off on another device in the meantime.
+    if (todo) todo.text = text;
+    else this.todos.push({ id, text });
+    return this.save();
+  }
+
+  remove({ id }) {
+    const index = this.todos.findIndex(each => each.id === id), todo = this.todos[index];
+    if (!todo) return {};
+    this.todos.splice(index, 1);
+    const saved = this.save();
+    if (!saved.problem) this.onGone('To-do deleted', () => {
+      if (!this.todos.some(each => each.id === id)) this.todos.splice(index, 0, todo);
+      return this.save();
+    });
+    return saved;
   }
 
   askTodo() {
-    this.todoDialog.querySelector('input').value = '';
     this.fill();
     this.todoDialog.showModal();
   }
 
-  // Ticks off the to-do with this text, or the only one that contains it.
+  // Changes one in the field where you add them. What you had begun to write there comes back afterwards.
+  edit(todo) {
+    const field = this.todoDialog.querySelector('input');
+    if (todo && !this.edited) this.begun = field.value;
+    if (todo || this.edited) field.value = todo?.text ?? this.begun;
+    field.setCustomValidity('');
+    this.edited = todo;
+    this.fill();
+    if (todo) field.focus();
+  }
+
+  // What went wrong is told in the dialog, and your text stays.
+  accept({ problem }) {
+    const field = this.todoDialog.querySelector('input');
+    if (!problem) {
+      if (this.edited) this.edit(null);
+      return true;
+    }
+    field.setCustomValidity(problem);
+    field.reportValidity();
+    return false;
+  }
+
+  // Ticks off the to-do with this text, or the only one that contains it. Returns nothing if there is none.
   finish(text) {
     const open = this.todos.filter(({ done }) => !done), plain = text.toLowerCase();
     const near = plain ? open.filter(todo => todo.text.toLowerCase().includes(plain)) : [];
     const todo = open.find(todo => todo.text.toLowerCase() === plain) ?? (near.length === 1 ? near[0] : null);
-    if (todo) this.tick(todo);
-    return Boolean(todo);
+    return todo ? this.tick(todo) : null;
   }
 
   save() {
-    this.store();
+    const saved = this.store();
     this.draw();
+    return saved;
   }
 
   draw() {
     const shown = this.todos.slice(0, perPage - 1), more = this.todos.length - shown.length;
-    const add = make('button', 'add', more ? `+ Add · See ${more} more` : '+ Add to-do');
+    const add = make('button', 'add', more ? `+ Add · See ${more} more` : shown.length ? '+ Add or change' : '+ Add to-do');
     add.onclick = () => this.askTodo();
     this.list.replaceChildren(...shown.map(todo => todo.button = this.item(todo)), add);
     this.fill();
@@ -380,10 +453,22 @@ export class Today {
 
   // The dialog has room for all of them.
   fill() {
-    const { todoDialog, todos } = this;
-    todoDialog.querySelector('h2').textContent = todos.length ? 'To-dos' : 'Add to-do';
-    todoDialog.querySelector('[value=cancel]').textContent = todos.length ? 'Close' : 'Cancel';
-    todoDialog.querySelector('.todos').replaceChildren(...todos.map(todo => todo.twin = this.item(todo)));
+    const { todoDialog, todos, edited } = this;
+    todoDialog.querySelector('h2').textContent = edited ? 'Change to-do' : todos.length ? 'To-dos' : 'Add to-do';
+    todoDialog.querySelector('label span').textContent = edited ? 'What should it say?' : 'What do you need to do?';
+    todoDialog.querySelector('.primary').textContent = edited ? 'Save' : 'Add';
+    todoDialog.querySelector('[value=remove]').hidden = !edited;
+    todoDialog.querySelector('[value=cancel]').textContent = todos.length && !edited ? 'Close' : 'Cancel';
+    todoDialog.querySelector('.todos').replaceChildren(...todos.map(todo => {
+      const row = make('div', 'row'), pen = make('button', 'pen');
+      row.classList.toggle('edited', todo.id === edited?.id);
+      pen.type = 'button';
+      pen.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"/></svg>';
+      pen.setAttribute('aria-label', `Change: ${todo.text}`);
+      pen.onclick = () => this.edit(todo);
+      row.append(todo.twin = this.item(todo), pen);
+      return row;
+    }));
   }
 
   item(todo) {
@@ -398,15 +483,24 @@ export class Today {
 
   // A finished one stays a few seconds, in case you hit the wrong one.
   tick(todo) {
-    todo.done = !todo.done;
+    const turn = () => todo.done = !todo.done;
+    turn();
+    const saved = this.store(turn);
+    if (saved.problem) {
+      this.draw();
+      if (this.todoDialog.open) this.accept(saved);
+      else this.onNote(saved.problem);
+      return saved;
+    }
     if (todo.done) this.onDone(todo);
     for (const button of [todo.button, todo.twin]) button?.setAttribute('aria-pressed', String(todo.done));
-    this.store();
+    if (todo.done && this.edited?.id === todo.id) this.edit(null);
     clearTimeout(this.clearing);
     this.clearing = setTimeout(() => {
       this.todos = this.todos.filter(({ done }) => !done);
       this.save();
     }, 3000);
+    return saved;
   }
 
   // The pages with departures: one with trains, and one or two from your stop.

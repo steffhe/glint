@@ -202,6 +202,7 @@
       </div>
       <div id="notice" role="status"><button hidden><i aria-hidden="true"></i><b></b><span></span></button></div>
       <button id="exit" hidden>Exit face view</button>
+      <div id="undo" role="status" hidden><span></span><button type="button">Undo</button></div>
     </section>
     <footer>
       <output id="status" aria-live="polite">Starting</output>
@@ -424,9 +425,10 @@
     <form method="dialog">
       <h2 id="todo-title">Add to-do</h2>
       <div class="todos"></div>
-      <label>What do you need to do? <input maxlength="80" autocomplete="off"></label>
+      <label><span>What do you need to do?</span> <input maxlength="500" autocomplete="off"></label>
       <div class="actions">
         <button type="submit" value="add" class="primary">Add</button>
+        <button type="submit" value="remove" hidden>Remove</button>
         <button type="submit" value="cancel">Cancel</button>
       </div>
     </form>
