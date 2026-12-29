@@ -750,6 +750,42 @@ def swipe(page, direction, touch, vertical=False, start=None):
         page.mouse.up()
 
 
+def scrolling(page):
+    """A notch of the wheel swipes up or down, and lists that scroll keep it for themselves."""
+    def notch(way, x=.5):
+        page.wait_for_timeout(200)
+        box = page.locator("#stage").bounding_box()
+        page.mouse.move(box["x"] + box["width"] * x, box["y"] + box["height"] * .5)
+        page.mouse.wheel(0, 100 * way)
+
+    press = page.locator("#pages button").nth
+    press(1).click()
+    level(page, 1, "clock")
+    notch(1)
+    level(page, 2, "clock")
+    notch(-1)
+    level(page, 1, "clock")
+    notch(-1)
+    level(page, 0, "clock")
+    notch(-1)  # There is nothing further up.
+    page.wait_for_timeout(700)
+    level(page, 0, "clock")
+    expect(press(1)).to_have_attribute("aria-current", "true")
+    # On the face it opens the conversation, which scrolls by itself.
+    press(0).click()
+    page.wait_for_timeout(900)
+    notch(1)
+    writing = "document.body.classList.contains('writing')"
+    page.wait_for_function(writing)
+    page.wait_for_timeout(900)
+    notch(1, .7)
+    page.wait_for_timeout(300)
+    assert page.evaluate(writing), "Scrolling in the conversation closed it"
+    notch(-1, .15)
+    page.wait_for_function("!" + writing)
+    page.wait_for_timeout(900)
+
+
 def follow(page):
     """Waits until the star rests on the dot of the open page."""
     page.wait_for_function("""() => { const dot = document.querySelector('#pages [aria-current=true]').getBoundingClientRect(), at = star();
@@ -3461,6 +3497,7 @@ with sync_playwright() as pw:
             by_itself(page, name, press, gemini)
             on_the_desk(page, name, press)
             if name == "desktop":
+                scrolling(page)
                 two_devices(page, name, press, gemini)
                 stale(browser)
                 without_connection(browser)
