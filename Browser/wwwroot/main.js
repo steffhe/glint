@@ -1006,7 +1006,9 @@ function tidy() {
 
 // A widget's problem stays until it is solved or you leave the page.
 let noted = false;
-function note(problem) {
+function note(problem, background) {
+  // Something that merely loaded doesn't take away what Glint just told you.
+  if (background && noted) return;
   if (talk?.voice || (!problem && !noted && !$('hint').classList.contains('resting'))) return;
   noted = Boolean(problem);
   say(problem, problem);

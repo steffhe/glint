@@ -253,26 +253,27 @@ export class Today {
     const place = what === 'trains' ? 'station' : 'stop', stop = this[place];
     this[`${what}At`] = Date.now() + minute;
     const first = !(what === 'weather' ? this.hours : this[what]);
+    let solved;
     if (first) this.busy++;
     try {
       if (what === 'weather') {
         const { hours, expires } = await weather(stop);
         if (stop !== this.stop) return;
-        this.failed.delete(what);
+        solved = this.failed.delete(what);
         this.hours = hours;
         this.weatherAt = Math.max(expires || 0, Date.now() + 10 * minute);
         this.show();
       } else {
         const calls = await departures(stop, what === 'trains', { after: this.walk(stop), chosen: stop.ways });
         if (stop !== this[place]) return;
-        this.failed.delete(what);
+        solved = this.failed.delete(what);
         this[what] = calls;
         if (this.going) this.heed(this.going, calls);
         this[`${what}At`] = Date.now() + 30000;
         this.board();
         if (first) grow(this.root.querySelectorAll('.board:not([inert]) .call'));
       }
-      this.onNote();
+      this.onNote(undefined, !solved);
     } catch (error) {
       console.warn(what, error);
       if (stop !== this[place]) return;
