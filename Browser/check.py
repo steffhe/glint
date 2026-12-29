@@ -1627,6 +1627,8 @@ def person(page, name, press, touch):
     page.add_init_script(f"({lichess_live})()")
     game = "(JSON.parse(localStorage['glint-chess'] ?? 'null')?.played ?? []).join()"
     before = page.evaluate(game)
+    press('#pages [aria-label="Chess"]')
+    page.wait_for_timeout(900)
     press("#chess .new")
     press("#new-game [value=person]")
     page.wait_for_timeout(700)
@@ -2306,7 +2308,6 @@ def widgets(page, name, press, gemini):
     swipe(page, -1, touch)
     at(9)
     chess(page, name, press, touch)
-    person(page, name, press, touch)
 
     swipe(page, -1, touch)
     at(10)
@@ -3809,6 +3810,8 @@ with sync_playwright() as pw:
             press("#exit")
             expect(page.locator("#status")).to_be_visible()
             spotify(page, name, press, gemini)
+            # Logging in to Lichess and coming back starts Glint again, so this is after everything that has to go on without a break.
+            person(page, name, press, name != "desktop")
             by_voice(page, name, press, gemini)
             by_search(page, name, press, gemini)
             ordering(page, name, press, gemini)
