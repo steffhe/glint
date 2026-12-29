@@ -1627,6 +1627,8 @@ def person(page, name, press, touch):
     page.add_init_script(f"({lichess_live})()")
     game = "(JSON.parse(localStorage['glint-chess'] ?? 'null')?.played ?? []).join()"
     before = page.evaluate(game)
+    press('#pages [aria-label="Chess"]')
+    page.wait_for_timeout(900)
     press("#chess .new")
     press("#new-game [value=person]")
     page.wait_for_timeout(700)
@@ -1912,12 +1914,6 @@ def outbreak(page, name, press, touch):
     expect(field).to_be_hidden()
 
 
-def watch_spill(page):
-    """Measures in every frame how far the page reaches outside the window. It ends when the page is left."""
-    page.evaluate("""() => { window.spill = 0; const root = document.documentElement; (function look() {
-        spill = Math.max(spill, root.scrollWidth - innerWidth, root.scrollHeight - innerHeight); requestAnimationFrame(look); })(); }""")
-
-
 def widgets(page, name, press, gemini):
     touch = name != "desktop"
     dots = page.locator("#pages button")
@@ -2184,10 +2180,9 @@ def widgets(page, name, press, gemini):
     page.screenshot(path=f"screens/{name}-youtube-search.png")
     # Only the results scroll, and the wobble never brings up the page's scrollbars.
     still = find.bounding_box()
-    page.evaluate("""() => { window.moved = 0; (function look() {
+    page.evaluate("""() => { window.moved = 0; window.spill = 0; const root = document.documentElement; (function look() {
         moved = Math.max(moved, Math.abs(document.querySelector('.find').getBoundingClientRect().top - (window.top0 ??= document.querySelector('.find').getBoundingClientRect().top)));
-        requestAnimationFrame(look); })(); }""")
-    watch_spill(page)
+        spill = Math.max(spill, root.scrollWidth - innerWidth, root.scrollHeight - innerHeight); requestAnimationFrame(look); })(); }""")
     swipe(page, -1, touch, vertical=True)
     level(page, 1, "youtube")
     assert find.bounding_box() == still and page.evaluate("moved") == 0
@@ -2313,10 +2308,6 @@ def widgets(page, name, press, gemini):
     swipe(page, -1, touch)
     at(9)
     chess(page, name, press, touch)
-    # Logging in to Lichess leaves the page, so what was measured until now is read first.
-    assert page.evaluate("spill") <= 0, page.evaluate("spill")
-    person(page, name, press, touch)
-    watch_spill(page)
 
     swipe(page, -1, touch)
     at(10)
@@ -3819,6 +3810,8 @@ with sync_playwright() as pw:
             press("#exit")
             expect(page.locator("#status")).to_be_visible()
             spotify(page, name, press, gemini)
+            # Logging in to Lichess and coming back starts Glint again, so this is after everything that has to go on without a break.
+            person(page, name, press, touch)
             by_voice(page, name, press, gemini)
             by_search(page, name, press, gemini)
             ordering(page, name, press, gemini)
