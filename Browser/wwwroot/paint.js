@@ -77,20 +77,23 @@ export class Painter {
     pen.quadraticCurveTo(.03 - .05 * move, .115 + flame * .6, .035, .115);
     pen.fill();
     this.box(-.04, .1, .08, .025, .01, colors.lid);
-    this.box(-.068, -.03, .136, .145, .055, colors.shell);
+    const shell = side.shell ?? colors.shell;
+    this.box(-.068, -.03, .136, .145, .055, shell);
     this.box(-.072, .045, .144, .045, .015, side.main);
     pen.fillStyle = side.main;
     this.circle(.02 * look, .015, .014);
     // The ears, the head and its screen.
     this.circle(-.1, -.105, .026);
     this.circle(.1, -.105, .026);
-    pen.fillStyle = colors.shell;
+    pen.fillStyle = shell;
     this.circle(0, -.105, .1);
     this.box(-.072 + .014 * look, -.142, .144, .088, .038, colors.screen);
     pen.fillStyle = side.eyes;
     for (const eye of [-1, 1]) {
       pen.beginPath();
-      if (eyes) pen.arc(eye * .032 + .02 * look, -.098, eyes === 'tiny' ? .012 : .022, 0, turn);
+      // Of an infected one, only a slit is left of one eye.
+      if (eyes === 'broken') pen.ellipse(eye * .032 + .02 * look, -.098, eye < 0 ? .026 : .02, eye < 0 ? .005 : blink ? .004 : .02, eye < 0 ? .5 : 0, 0, turn);
+      else if (eyes) pen.arc(eye * .032 + .02 * look, -.098, eyes === 'tiny' ? .012 : .022, 0, turn);
       else pen.ellipse(eye * .03 + .024 * look, -.098, .014, blink ? .0036 : .024, 0, 0, turn);
       pen.fill();
     }

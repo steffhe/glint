@@ -1806,7 +1806,7 @@ def capshots(page, name, press, touch):
 
 def battle(page, name, press, touch):
     """The other game on the page: move, shoot, dash and pause in the Arena, and play until somebody has five caps."""
-    line, field = page.locator("#capshots p"), page.locator("#capshots .field")
+    line, field = page.locator("#capshots p"), page.locator("#capshots .field[data-game=arena]")
     page.evaluate("localStorage.removeItem('glint-arena')")
     press("#capshots [data-mode=arena]")
     expect(line).to_have_text("Arena")
@@ -1816,7 +1816,7 @@ def battle(page, name, press, touch):
         return box.top >= stage.top && box.bottom <= stage.bottom && box.left >= 0 && box.right <= innerWidth; }"""
     assert page.evaluate(inside)
     for selection in ("map=downtown", "map=site", "level=Easy", "level=Hard"):
-        selector = f"#capshots [data-{selection}]"
+        selector = f"#capshots [data-game=arena] [data-{selection}]"
         press(selector)
         expect(page.locator(selector)).to_have_attribute("aria-pressed", "true")
     assert page.evaluate("JSON.parse(localStorage['glint-arena-options'])") == dict(map="site", level="Hard")
@@ -1843,9 +1843,9 @@ def battle(page, name, press, touch):
         page.screenshot(path=f"screens/{name}-arena-play.png")
         send("touchEnd")
         client.detach()
-        press("#capshots .dash")
+        press("#capshots [data-game=arena] .dash")
         page.wait_for_timeout(200)
-        press("#capshots .hold")
+        press("#capshots [data-game=arena] .hold")
     else:
         page.mouse.move(box["width"] / 2, box["height"] / 2)
         page.mouse.down()
@@ -1860,13 +1860,13 @@ def battle(page, name, press, touch):
         page.mouse.up()
         page.keyboard.press("Escape")
     expect(line).to_have_text("Paused")
-    expect(page.locator("#capshots .arena-options")).to_be_hidden()
+    expect(page.locator("#capshots .arena-options[data-game=arena]")).to_be_hidden()
     expect(page.locator("#pages [aria-current=true]")).to_have_attribute("aria-label", "Capshots")
     expect(page.locator("header")).to_be_visible()
     press("#capshots .play")
     expect(page.locator("body")).to_have_class(re.compile("battling"))
     # During the close-up, D must not switch to Glint's demo.
-    page.locator("#capshots .hold").wait_for(state="hidden", timeout=240000)
+    page.locator("#capshots [data-game=arena] .hold").wait_for(state="hidden", timeout=240000)
     page.keyboard.press("d")
     expect(page.locator("#pages [aria-current=true]")).to_have_attribute("aria-label", "Capshots")
     # Without you, the others fight it out.
@@ -1879,6 +1879,36 @@ def battle(page, name, press, touch):
     # The Duel is where you left it.
     press("#capshots [data-mode=duel]")
     expect(line).to_have_text("Glint won")
+    expect(field).to_be_hidden()
+
+
+def outbreak(page, name, press, touch):
+    """The third game on the page: hold out against the infected, pause, and be overrun when you do nothing."""
+    line, field = page.locator("#capshots p"), page.locator("#capshots .field[data-game=outbreak]")
+    page.evaluate("localStorage.removeItem('glint-outbreak')")
+    press("#capshots [data-mode=outbreak]")
+    expect(line).to_have_text("Outbreak")
+    expect(page.locator("#capshots .arena")).to_be_hidden()
+    expect(page.locator("#capshots .field[data-game=arena]")).to_be_hidden()
+    press("#capshots [data-game=outbreak] [data-level=Hard]")
+    assert page.evaluate("JSON.parse(localStorage['glint-outbreak-options'])")["level"] == "Hard"
+    page.wait_for_timeout(300)
+    page.screenshot(path=f"screens/{name}-outbreak.png")
+    press("#capshots .play")
+    expect(page.locator("body")).to_have_class(re.compile("battling"))
+    page.wait_for_timeout(5500)
+    page.screenshot(path=f"screens/{name}-outbreak-play.png")
+    press("#capshots [data-game=outbreak] .hold")
+    expect(line).to_have_text("Paused")
+    press("#capshots .play")
+    # You alone, and you don't fight back.
+    expect(page.locator("#capshots .tally")).to_be_visible(timeout=120000)
+    expect(line).to_have_text("Overrun")
+    page.wait_for_timeout(300)
+    page.screenshot(path=f"screens/{name}-outbreak-over.png")
+    saved = page.evaluate("JSON.parse(localStorage['glint-outbreak'])")
+    assert saved["played"] == 1 and saved["wins"] == 0 and saved["best"]["Hard"] >= 1, saved
+    press("#capshots [data-mode=duel]")
     expect(field).to_be_hidden()
 
 
@@ -2282,6 +2312,7 @@ def widgets(page, name, press, gemini):
     at(10)
     capshots(page, name, press, touch)
     battle(page, name, press, touch)
+    outbreak(page, name, press, touch)
 
     # The last widget leads back to the face, from both sides.
     swipe(page, -1, touch)

@@ -81,7 +81,7 @@ Swipe left or right on the face to go around a clock, Today, reminders and notes
 - **GitHub** shows [your contributions](#your-github). Swipe up for the latest builds and for open pull requests, and tap one to open it.
 - **Memory** shows [what Glint remembers](#memory) about you. Swipe up for your earlier conversations. Tap a long note to read all of it, and tap its cross twice to delete it. The last page deletes everything.
 - **Chess** has Glint by the board as your [opponent](#chess).
-- **Capshots** is a [quick shooting game](#capshots) against Glint, or against Glint, Zip and Chip in the Arena. It is last to begin with, so it is also one swipe right from the face.
+- **Capshots** is a [quick shooting game](#capshots) against Glint, against Glint, Zip and Chip in the Arena, or against waves of infected drones in Outbreak. It is last to begin with, so it is also one swipe right from the face.
 
 ### Your pages
 
@@ -109,7 +109,7 @@ Glint plays by itself on your device, without a chess service or an account, so 
 
 ### Capshots
 
-There are two games: the **Duel** and the **Arena**. Choose one with the buttons on the page.
+There are three games: the **Duel**, the **Arena** and **Outbreak**. Choose one with the buttons on the page.
 
 #### Duel
 
@@ -147,7 +147,28 @@ The rings around your drone show your shots, ten with your usual gun, and your d
 
 Glint keeps its distance and takes cover when hurt. Zip rushes you. Chip goes after drones busy with someone else and steals caps. **Easy** gives you more time to react. **Normal** keeps their usual pace. On **Hard** they aim more accurately, contest pickups and dash sideways when you rush them. Everyone has the same weapons, health and dash. Touch helps you aim at nearby targets.
 
-The game fills the window during a match and pauses when you leave. Your wins, matches and fastest win across all maps and levels are saved in your browser, apart from the Duel’s. `battle.js` has the rules, layouts and three rivals and runs without a browser. `battle-maps.js` draws the maps and their previews, `battle-view.js` draws and steers the match, and `paint.js` has the drones and caps of both games.
+The game fills the window during a match and pauses when you leave. Your wins, matches and fastest win across all maps and levels are saved in your browser, apart from the Duel’s. `battle.js` has the rules, layouts and three rivals and runs without a browser. `battle-maps.js` draws the maps and their previews, `battle-view.js` draws and steers the match, and `paint.js` has the drones and caps of all three games.
+
+#### Outbreak
+
+You alone against ten waves of infected drones, after the co-op mode of the same name in the big game. This time Glint cheers for you. The maps, the controls, your gun and the power-ups are those of the Arena.
+
+The infected come in at the edges, where the floor turns dark a moment before, and find their way to you. A shot through the middle does double damage, and as the last one it is a **capshot** that sends the cap flying. Every cap you pick up heals you a little, and so does clearing a wave. You have three bars of health and no second try.
+
+Each kind shows what it is about to hit with its colour on the floor. When the colour has filled the shape, it strikes, so get off it in time.
+
+| | From wave | |
+|---|---|---|
+| **Infected** | 1 | Slashes up close |
+| **Rusher** | 3 | Fast, and leaps at you in a straight line |
+| **Brute** | 4 | Slow and tough, and pounds the floor around it |
+| **Overloader** | 6 | Runs up to you and blows up. Shoot it first, and it takes the others with it but not you |
+| **Sentinel** | 7 | Keeps away and shoots along a line you can see |
+| **Patient Zero** | 5 and 10 | The boss. Below half its health it gets faster and also fires a fan of bolts |
+
+They turn slowly, so you can get behind them. A dash into a back **snatches** the cap at once, from everyone but Patient Zero, and a push from the front stops an attack.
+
+**Easy**, **Normal** and **Hard** change how many come, how fast and strong they are and how long you have to get away. Your best wave and your fastest win are saved for each of them in your browser. `outbreak.js` has the rules on top of those in `battle.js`, and `outbreak-view.js` draws it.
 
 ### Keys
 

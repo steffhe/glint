@@ -11,7 +11,9 @@ export const forms = {
   pistol: { shots: magazine, pace: .2, damage: 1, head: 1, speed: 25, move: 1, fan: [0] },
   shotgun: { shots: 7, pace: .5, damage: .6, head: 1, speed: 25, move: 1.05, fan: [0, -.1, .1, -.2, .2], far: 8 },
   machine: { shots: 30, pace: 1 / 12, damage: .6, head: 1, speed: 25, move: .92, fan: [0] },
-  sniper: { shots: 5, pace: 1, damage: 2, head: 2, speed: 50, move: .85, fan: [0] }
+  sniper: { shots: 5, pace: 1, damage: 2, head: 2, speed: 50, move: .85, fan: [0] },
+  // Only the infected in Outbreak have this one.
+  spit: { shots: 1, pace: 1, damage: .8, head: 1, speed: 14, move: 1, fan: [0] }
 };
 export const kinds = ['shotgun', 'machine', 'sniper', 'shield', 'repair'];
 export const maps = { orbit: 'Orbital Yard', downtown: 'Downtown', site: 'Test Site 07' };
@@ -25,8 +27,8 @@ const reach = body + .55, high = body + .2, pull = 2.8;  // How close a cap or a
 const middle = { x: field.width / 2, y: field.height / 2 };
 export const spawns = [[2, 2], [28, 2], [2, 20], [28, 20]].map(([x, y]) => ({ x, y }));
 
-const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
-const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+export const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+export const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const bend = (from, to) => ((to - from) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
 
 // A quarter of the map, mirrored to the other three.
@@ -101,12 +103,16 @@ export class Battle {
     Object.assign(this, { map, walls: build(map), brains, random, onEvent });
     this.next = every;
     this.drones = spawns.map((at, id) => ({
-      id, ...at, before: { ...at }, vx: 0, vy: 0, angle: Math.atan2(middle.y - at.y, middle.x - at.x), order: still(),
+      id, size: body, swift: 1, ...at, before: { ...at }, vx: 0, vy: 0, angle: Math.atan2(middle.y - at.y, middle.x - at.x), order: still(),
       score: 0, outs: 0, capshots: 0, fired: 0, hits: 0, ...this.fit()
     }));
   }
 
   fit() { return { health: full, form: 'pistol', ammo: magazine, load: 0, wait: 0, cool: 0, rush: 0, gone: 0, safe: 0, shield: 0 }; }
+
+  // Who a shot of someone can hit, and who can pick things up.
+  foes(drone, owner) { return drone.id !== owner; }
+  get takers() { return this.drones; }
 
   // Whether nothing stands between two places, for a shot or for something larger.
   clear(a, b, size = bolt.size) { return this.walls.every(wall => meets(a, b, wall, size) === Infinity); }
@@ -131,7 +137,7 @@ export class Battle {
   }
 
   move(drone) {
-    const { order } = drone, long = Math.hypot(order.x, order.y), way = long > 1 ? 1 / long : 1, fast = speed * forms[drone.form].move;
+    const { order } = drone, long = Math.hypot(order.x, order.y), way = long > 1 ? 1 / long : 1, fast = speed * drone.swift * forms[drone.form].move;
     for (const name of ['cool', 'wait', 'safe']) drone[name] = Math.max(0, drone[name] - step);
     if (order.dash && !drone.cool && !drone.rush) {
       const back = this.back(drone), angle = back ? Math.atan2(back.y - drone.y, back.x - drone.x) : this.heading(drone);
@@ -174,7 +180,7 @@ export class Battle {
 
   // A dash ends at the first one it meets. From behind it takes the cap, and from anywhere else it pushes.
   grab(drone) {
-    const other = this.drones.find(each => each !== drone && !each.gone && far(drone, each) < grab && (each.x - drone.x) * drone.way.x + (each.y - drone.y) * drone.way.y > 0 && this.clear(drone, each, .06));
+    const other = this.drones.find(each => each !== drone && !each.gone && far(drone, each) < grab + each.size - body && (each.x - drone.x) * drone.way.x + (each.y - drone.y) * drone.way.y > 0 && this.clear(drone, each, .06));
     if (!other) return;
     drone.rush = 0;
     drone.safe = 0;
@@ -220,9 +226,9 @@ export class Battle {
     const here = this.drones.filter(({ gone }) => !gone);
     here.forEach((a, index) => {
       for (const b of here.slice(index + 1)) {
-        const gap = far(a, b);
-        if (gap >= 2 * body) continue;
-        const x = gap ? (b.x - a.x) / gap : 1, y = gap ? (b.y - a.y) / gap : 0, push = body - gap / 2;
+        const gap = far(a, b), room = a.size + b.size;
+        if (gap >= room) continue;
+        const x = gap ? (b.x - a.x) / gap : 1, y = gap ? (b.y - a.y) / gap : 0, push = (room - gap) / 2;
         a.x -= x * push;
         a.y -= y * push;
         b.x += x * push;
@@ -269,8 +275,8 @@ export class Battle {
         if (at < first) [first, what] = [at, { wall }];
       }
       for (const drone of this.drones) {
-        if (drone.gone || drone.id === shot.owner) continue;
-        const at = touches(from, to, drone, body + bolt.size);
+        if (drone.gone || !this.foes(drone, shot.owner)) continue;
+        const at = touches(from, to, drone, drone.size + bolt.size);
         if (at < first) [first, what] = [at, { drone }];
       }
       shot.x = from.x + (to.x - from.x) * first;
@@ -354,7 +360,7 @@ export class Battle {
   }
 
   collect() {
-    const nearest = (at, within) => this.drones.filter(each => !each.gone && far(each, at) < within && this.clear(each, at, .06)).sort((a, b) => far(a, at) - far(b, at))[0];
+    const nearest = (at, within) => this.takers.filter(each => !each.gone && far(each, at) < within && this.clear(each, at, .06)).sort((a, b) => far(a, at) - far(b, at))[0];
     for (const cap of this.caps) {
       cap.age += step;
       cap.x += cap.dx * step;
@@ -433,6 +439,40 @@ export class Atlas {
       if (gap < least) [best, least] = [index, gap];
     }
     return best;
+  }
+
+  // How far every place is from one, so that a whole crowd can find the way to it at once.
+  tide(to) {
+    const end = this.near(to), high = new Float32Array(columns * rows).fill(Infinity), open = [end];
+    if (end < 0) return high;
+    high[end] = 0;
+    for (let i = 0; i < open.length; i++) {
+      for (const [next, length] of this.around(open[i])) {
+        if (high[open[i]] + length >= high[next] - 1e-4) continue;
+        high[next] = high[open[i]] + length;
+        open.push(next);
+      }
+    }
+    return high;
+  }
+
+  // The next place on the way down.
+  down(from, high) {
+    const here = this.near(from);
+    if (here < 0) return null;
+    let best = here;
+    for (const [next] of this.around(here)) if (high[next] < high[best]) best = next;
+    return high[best] < Infinity ? spot(best) : null;
+  }
+
+  // The free places beside one, but not across a corner.
+  *around(here) {
+    const { free } = this, x = here % columns, y = Math.floor(here / columns);
+    for (const [dx, dy, length] of beside) {
+      if (x + dx < 0 || x + dx >= columns || y + dy < 0 || y + dy >= rows || !free[here + dx + dy * columns]) continue;
+      if (dx && dy && !(free[here + dx] && free[here + dy * columns])) continue;
+      yield [here + dx + dy * columns, length];
+    }
   }
 
   // The shortest way, as places to pass, without the start. Empty if there is none.

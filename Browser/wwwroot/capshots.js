@@ -1,9 +1,10 @@
 import { Arena, goal, spot } from './arena.js';
 import { BattleView } from './battle-view.js';
+import { OutbreakView } from './outbreak-view.js';
 import { Painter, colors, pick, sides } from './paint.js';
 
-// The Capshots page has two games, after the 3D shooter Capshots. In the Duel, which is in here, you meet Glint on a round
-// platform in space. The Arena, in battle-view.js, is a battle between four. This also chooses between them.
+// The Capshots page has three games, after the 3D shooter Capshots. In the Duel, which is in here, you meet Glint on a round
+// platform in space. The Arena, in battle-view.js, is a battle between four, and Outbreak, in outbreak-view.js, is you against waves of infected. This also chooses between them.
 // arena.js has the rules. This draws them flat, with the drones, caps and Orbit map of the real game.
 const key = 'glint-capshots', soundKey = 'glint-capshots-sound', modeKey = 'glint-capshots-mode';
 const turn = 2 * Math.PI, slow = .22, encore = 1.8;  // The winner shot plays slower, for this many seconds.
@@ -50,10 +51,10 @@ export class Capshots extends Painter {
       this.pressed = false;
     };
     document.addEventListener('keydown', e => {
-      if (e.key !== ' ' && e.key !== 'Enter' || !shown() || this.battle.playing || e.target.closest('input, a, button:not(.arena, #pages button)')) return;
+      if (e.key !== ' ' && e.key !== 'Enter' || !shown() || this.big?.playing || e.target.closest('input, a, button:not(.arena, #pages button)')) return;
       e.preventDefault();
       if (e.repeat) return;
-      if (this.mode === 'arena') this.battle.begin();
+      if (this.big) this.big.begin();
       else if (this.state === 'playing') this.arena.act(0);
       else this.begin();
     });
@@ -61,39 +62,47 @@ export class Capshots extends Painter {
       localStorage.setItem(soundKey, this.audible ? 'off' : 'on');
       this.tellAll();
     };
-    this.battle = new BattleView(root, {
-      shown: () => this.mode === 'arena' && shown(), seat: this.seat, onFeel, onLook, onWin, onPlace, onState: () => this.battle && this.tellAll(),
+    const view = (View, mode) => new View(root, {
+      shown: () => this.mode === mode && shown(), seat: this.seat, onFeel, onLook, onWin, onPlace, onState: () => this.views && this.tellAll(),
       onSound: (...what) => { if (this.audible) onSound(...what); }
     });
-    this.start.onclick = () => this.battle.begin();
+    this.views = { arena: view(BattleView, 'arena'), outbreak: view(OutbreakView, 'outbreak') };
+    this.start.onclick = () => this.big.begin();
     for (const button of this.modes) button.onclick = () => this.choose(button.dataset.mode);
-    this.choose(localStorage.getItem(modeKey) === 'arena' ? 'arena' : 'duel', false);
+    const last = localStorage.getItem(modeKey);
+    this.choose(Object.hasOwn(this.views, last) ? last : 'duel', false);
     new ResizeObserver(() => this.fit()).observe(this.button);
     this.fit();
   }
 
-  // The two games. The other one waits where you left it.
+  // The Arena or Outbreak, if one of them is open. They fill the page.
+  get big() { return this.views[this.mode]; }
+
+  // The other games wait where you left them.
   choose(mode, save = true) {
     if (this.mode === mode || this.playing) return;
     this.mode = mode;
     if (save) localStorage.setItem(modeKey, mode);
-    const arena = mode === 'arena';
-    this.root.classList.toggle('battle', arena);
-    this.button.hidden = arena;
-    this.battle.zone.hidden = !arena;
-    if (arena) this.battle.fit();
+    const { big } = this;
+    this.root.classList.toggle('battle', Boolean(big));
+    this.button.hidden = Boolean(big);
+    for (const each of Object.values(this.views)) each.zone.hidden = each !== big;
+    if (big) big.fit();
     else {
       this.seat.removeAttribute('style');
       this.fit();
     }
-    this.battle.onPlace();
+    this.views.arena.onPlace();
     this.tellAll();
     this.onHint();
   }
 
-  get playing() { return this.mode === 'arena' ? this.battle.playing : this.state === 'playing' || this.state === 'encore'; }
+  get playing() { return this.big ? this.big.playing : this.state === 'playing' || this.state === 'encore'; }
   get hint() {
-    return this.mode === 'arena' ? `Blue is you · Catch any rival’s cap to score · Recover yours to deny` : 'You have the blue cap · Get ready on cyan, tap on gold';
+    return {
+      duel: 'You have the blue cap · Get ready on cyan, tap on gold', arena: 'Blue is you · Catch any rival’s cap to score · Recover yours to deny',
+      outbreak: 'Blue is you · Get off the coloured floor · Dash into a back to snatch a cap'
+    }[this.mode];
   }
   get audible() { return localStorage.getItem(soundKey) !== 'off'; }
 
@@ -192,10 +201,11 @@ export class Capshots extends Painter {
   tellAll() {
     for (const button of this.modes) button.setAttribute('aria-pressed', String(button.dataset.mode === this.mode));
     this.loud.setAttribute('aria-pressed', String(this.audible));
-    this.start.hidden = this.mode !== 'arena';
-    this.battle.options.hidden = this.mode !== 'arena' || !['ready', 'over'].includes(this.battle.state);
-    this.results.hidden = this.mode !== 'arena' || this.battle.state !== 'over';
-    if (this.mode === 'arena') return this.tellBattle();
+    const { big } = this;
+    this.start.hidden = !big;
+    for (const each of Object.values(this.views)) each.options.hidden = each !== big || !['ready', 'over'].includes(big.state);
+    this.results.hidden = big?.state !== 'over';
+    if (big) return this.tellBattle(big);
     const { state, arena: { score, winner, stats }, saved: { streak, best } } = this, won = winner === 0;
     const hits = stats.shots ? `${stats.hits}/${stats.shots} hits` : 'No shots';
     const results = `${hits} · ${stats.dodges} dodge${stats.dodges === 1 ? '' : 's'}`;
@@ -212,12 +222,12 @@ export class Capshots extends Painter {
     this.button.setAttribute('aria-label', state === 'playing' ? `Shoot and turn around. You ${score[0]}, Glint ${score[1]}` : state === 'paused' ? 'Go on' : 'Play');
   }
 
-  tellBattle() {
-    const { battle, line, more, start, results } = this, [title, text] = battle.words;
+  tellBattle(battle) {
+    const { line, more, start, results } = this, [title, text] = battle.words;
     if (line.textContent !== title) line.textContent = title;
     if (more.textContent !== text) more.textContent = text;
     start.textContent = { ready: 'Play', paused: 'Go on' }[battle.state] ?? 'Play again';
-    battle.canvas.setAttribute('aria-label', `${battle.mapName}, ${battle.level}. ${battle.battle.drones.map(({ id, score }) => `${sides[id].name} ${score}`).join(', ')}`);
+    battle.canvas.setAttribute('aria-label', `${battle.mapName}, ${battle.level}. ${battle.summary}`);
     if (!results.hidden) results.replaceChildren(...battle.results.map(([name, value]) => {
       const row = document.createElement('div'), term = document.createElement('dt'), number = document.createElement('dd');
       term.textContent = name;
@@ -231,7 +241,7 @@ export class Capshots extends Painter {
   tell() {
     const { arena: { score, winner }, saved: { streak, best } } = this;
     return {
-      ...this.battle.tell(), open_game: this.mode === 'arena' ? 'Arena' : 'Duel',
+      ...this.views.arena.tell(), ...this.views.outbreak.tell(), open_game: { duel: 'Duel', arena: 'Arena', outbreak: 'Outbreak' }[this.mode],
       rules: `Duel: first to knock off ${goal} caps. The person starts a round by tapping the platform.`, person_wins_in_a_row: streak, person_best_in_a_row: best,
       ...score[0] + score[1] && { person: score[0], you: score[1] }, ...winner !== null && { last_round: winner ? 'you won' : 'the person won', person_stats: { ...this.arena.stats } }
     };
@@ -245,7 +255,7 @@ export class Capshots extends Painter {
   }
 
   step(dt, still) {
-    if (this.mode === 'arena') return this.battle.step(dt, still);
+    if (this.big) return this.big.step(dt, still);
     this.still = still;
     dt = Math.min(dt, .05);
     const shown = this.shown();
