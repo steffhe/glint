@@ -1,7 +1,7 @@
 // Run with: npm test --prefix Server
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { departures, ways } from './wwwroot/travel.js';
+import { ahead, departures, ways, weather } from './wwwroot/travel.js';
 
 const stop = { id: 'NSR:StopPlace:58366' };
 const call = (line, directionType, frontText, mode = 'bus') => ({
@@ -37,4 +37,16 @@ test('without a choice, everything is asked for as before', async t => {
   assert.equal((await departures(stop, true)).length, 1);
   assert.doesNotMatch(asked[0], /whiteListed:|startTime/);
   assert.match(asked[0], /whiteListedModes: \[rail\]/);
+});
+
+test('the weather hour by hour begins after this hour and stops where single hours do', async t => {
+  const now = new Date('2026-12-29T10:20:00Z'), entry = (time, temperature, more) => ({ time, data: { instant: { details: { air_temperature: temperature } }, ...more } });
+  const single = (symbol_code, precipitation_amount) => ({ next_1_hours: { summary: { symbol_code }, details: { precipitation_amount } } });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ properties: { timeseries: [
+    entry('2026-12-29T10:00:00Z', 5, single('fog', 0)), entry('2026-12-29T11:00:00Z', -.4, single('lightsnowshowers_night', .3)), entry('2026-12-29T12:00:00Z', 2.6, single('clearsky_day', 0)),
+    entry('2026-12-29T13:00:00Z', 9, { next_6_hours: { summary: { symbol_code: 'rain' }, details: { precipitation_amount: 8 } } })] } }));
+  const { hours } = await weather({ lat: 59.91, lon: 10.75 });
+  assert.deepEqual(ahead(hours, 12, now).map(({ temperature, rain, parts, text }) => [temperature, rain, parts.join(' '), text]),
+    [[0, .3, 'moon cloud snow', 'Snow'], [3, 0, 'sun', 'Clear']]);
+  assert.equal(ahead(hours, 1, now).length, 1);
 });
