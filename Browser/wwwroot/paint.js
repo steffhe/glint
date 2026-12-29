@@ -11,6 +11,29 @@ export const sides = [
   { main: '#c79bff', cap: '#9a5cf5', dark: '#6b34c4', eyes: '#e6d6ff', name: 'ZIP' },
   { main: '#7fe0a0', cap: '#3fbf6e', dark: '#23864a', eyes: '#cdf7da', name: 'CHIP' }
 ];
+// What the infection does to a shell, and the accents of the big game's infected.
+export const shell = '#241f30';
+const plate = '#4a4060';
+export const hosts = {
+  standard: { main: '#f2385a', cap: '#f2385a', dark: '#a01f3b', eyes: '#ff8fa3', name: 'Infected' },
+  rusher: { main: '#ff7a2e', cap: '#ff7a2e', dark: '#b84a10', eyes: '#ffc49b', name: 'Rusher' },
+  brute: { main: '#d9345c', cap: '#b81f3d', dark: '#75102a', eyes: '#ff9db0', name: 'Brute' },
+  overloader: { main: '#ffdb1f', cap: '#ffdb1f', dark: '#b3920a', eyes: '#fff3b0', name: 'Overloader' },
+  sentinel: { main: '#4ccfff', cap: '#33c7ff', dark: '#1682b0', eyes: '#c9f1ff', name: 'Sentinel' },
+  zero: { main: '#b45cff', cap: '#ad3dff', dark: '#6f1cb0', eyes: '#e8c9ff', name: 'Patient Zero' }
+};
+for (const host of Object.values(hosts)) host.shell = shell;
+// What each kind wears, in the measures of a drone's body.
+const armour = {
+  standard: [],
+  rusher: ['M-.09-.17L-.2-.23L-.12-.1Z', 'M.09-.17L.2-.23L.12-.1Z', 'M-.07.02L-.16.1L-.07.09Z', 'M.07.02L.16.1L.07.09Z'],
+  brute: ['M-.06-.03L-.17-.05L-.19.05L-.07.09Z', 'M.06-.03L.17-.05L.19.05L.07.09Z'],
+  overloader: ['M-.07.0L-.13.02L-.13.08L-.07.1Z', 'M.07.0L.13.02L.13.08L.07.1Z'],
+  sentinel: ['M-.1-.09L-.15-.3L-.07-.17Z', 'M.1-.09L.15-.3L.07-.17Z'],
+  zero: ['M-.06-.03L-.19-.07L-.17.06L-.07.09Z', 'M.06-.03L.19-.07L.17.06L.07.09Z', 'M-.1-.1L-.17-.27L-.06-.18Z', 'M.1-.1L.17-.27L.06-.18Z']
+};
+for (const kind of Object.keys(armour)) armour[kind] = armour[kind].map(path => new Path2D(path));
+const cracks = new Path2D('M-.05-.02L-.02.02L-.04.05M.03.1L.05.06L.03.03M.055-.18L.075-.15L.06-.135');
 export const pick = list => list[Math.floor(Math.random() * list.length)];
 const turn = 2 * Math.PI;
 // The cap of the logo, in pieces around the middle of the head's top. It is one wide, and its bill points left.
@@ -46,6 +69,31 @@ export class Painter {
     pen.scale(Math.max(0, size), Math.max(0, size));
     pen.fill(sparkle);
     pen.restore();
+  }
+
+  // A comic burst: long and short points in turn.
+  burst(x, y, size, points = 12, angle = 0) {
+    const { pen } = this;
+    pen.beginPath();
+    for (let i = 0; i < 2 * points; i++) {
+      const far = i % 2 ? .56 : i % 4 ? .84 : 1, way = angle + Math.PI * i / points;
+      pen.lineTo(x + Math.cos(way) * size * far, y + Math.sin(way) * size * far);
+    }
+    pen.closePath();
+    pen.fill();
+  }
+
+  // Rays of light from one place.
+  beam(x, y, size, count, angle) {
+    const { pen } = this;
+    pen.beginPath();
+    for (let i = 0; i < count; i++) {
+      const way = angle + turn * i / count, half = turn / count / 4;
+      pen.moveTo(x, y);
+      pen.lineTo(x + Math.cos(way - half) * size, y + Math.sin(way - half) * size);
+      pen.lineTo(x + Math.cos(way + half) * size, y + Math.sin(way + half) * size);
+    }
+    pen.fill();
   }
 
   // The middle is where the cap sits on the head. The way is where its bill points, -1 for left.
@@ -98,6 +146,17 @@ export class Painter {
       pen.fill();
     }
     if (cap) this.cap(.004 * look, -.185 - lift, .255, side, look < 0 ? -1 : 1, tilt);
+  }
+
+  // An infected one: a dark, cracked shell with one good eye, and what its kind wears.
+  infected(kind, how, white = false) {
+    const { pen } = this, side = hosts[kind];
+    this.body(white ? { ...side, main: colors.white, cap: colors.white, dark: colors.hull } : side, { ...how, eyes: 'broken' });
+    pen.fillStyle = kind === 'overloader' || kind === 'zero' ? side.main : plate;
+    for (const path of armour[kind]) pen.fill(path);
+    pen.strokeStyle = white ? colors.white : side.main;
+    pen.lineWidth = .009;
+    pen.stroke(cracks);
   }
 
   // The gun points right. Its core fills while it loads.

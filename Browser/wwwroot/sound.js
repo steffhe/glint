@@ -77,9 +77,14 @@ const sounds = {
   power: () => [523, 784, 1047].forEach((note, i) => drop(note * .97, note, .25, { delay: .06 * i, loud: .15, type: 'triangle' })),
   graze: () => drop(280, 130, .16, { loud: .35 }),
   // A pop and three bells that rise quickly, E, G and C, as in the big game.
-  capshot: () => {
+  capshot: (row = 1) => {
     drop(340, 70, .3, { loud: .45 });
-    [1319, 1568, 2093].forEach((note, i) => drop(note * .985, note, .5, { delay: .06 + .07 * i, loud: .17, type: 'triangle' }));
+    [1319, 1568, 2093].map(note => note * 2 ** (2 * (Math.min(row, 4) - 1) / 12)).forEach((note, i) => drop(note * .985, note, .5, { delay: .06 + .07 * i, loud: .17, type: 'triangle' }));
+  },
+  // A ribbon slides across the map.
+  ribbon: () => {
+    drop(180, 520, .22, { loud: .16 });
+    drop(523, 540, .4, { delay: .14, loud: .12, type: 'triangle' });
   },
   capLost: () => {
     drop(300, 50, .4, { loud: .45 });

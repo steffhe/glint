@@ -2,31 +2,9 @@
 import { BattleView, clock, count } from './battle-view.js';
 import { body, field, levels } from './battle.js';
 import { Outbreak, isBoss, kinds, lunge, warning, waves } from './outbreak.js';
-import { colors, sides } from './paint.js';
+import { colors, hosts, shell, sides } from './paint.js';
 
 const turn = 2 * Math.PI, size = 6.2, freeze = .06;
-// What the infection does to a shell, and the accents of the big game's infected.
-const shell = '#241f30', plate = '#4a4060';
-const hosts = {
-  standard: { main: '#f2385a', cap: '#f2385a', dark: '#a01f3b', eyes: '#ff8fa3', name: 'Infected' },
-  rusher: { main: '#ff7a2e', cap: '#ff7a2e', dark: '#b84a10', eyes: '#ffc49b', name: 'Rusher' },
-  brute: { main: '#d9345c', cap: '#b81f3d', dark: '#75102a', eyes: '#ff9db0', name: 'Brute' },
-  overloader: { main: '#ffdb1f', cap: '#ffdb1f', dark: '#b3920a', eyes: '#fff3b0', name: 'Overloader' },
-  sentinel: { main: '#4ccfff', cap: '#33c7ff', dark: '#1682b0', eyes: '#c9f1ff', name: 'Sentinel' },
-  zero: { main: '#b45cff', cap: '#ad3dff', dark: '#6f1cb0', eyes: '#e8c9ff', name: 'Patient Zero' }
-};
-for (const host of Object.values(hosts)) host.shell = shell;
-// What each kind wears, in the measures of a drone's body.
-const armour = {
-  standard: [],
-  rusher: ['M-.09-.17L-.2-.23L-.12-.1Z', 'M.09-.17L.2-.23L.12-.1Z', 'M-.07.02L-.16.1L-.07.09Z', 'M.07.02L.16.1L.07.09Z'],
-  brute: ['M-.06-.03L-.17-.05L-.19.05L-.07.09Z', 'M.06-.03L.17-.05L.19.05L.07.09Z'],
-  overloader: ['M-.07.0L-.13.02L-.13.08L-.07.1Z', 'M.07.0L.13.02L.13.08L.07.1Z'],
-  sentinel: ['M-.1-.09L-.15-.3L-.07-.17Z', 'M.1-.09L.15-.3L.07-.17Z'],
-  zero: ['M-.06-.03L-.19-.07L-.17.06L-.07.09Z', 'M.06-.03L.19-.07L.17.06L.07.09Z', 'M-.1-.1L-.17-.27L-.06-.18Z', 'M.1-.1L.17-.27L.06-.18Z']
-};
-for (const kind of Object.keys(armour)) armour[kind] = armour[kind].map(path => new Path2D(path));
-const cracks = new Path2D('M-.05-.02L-.02.02L-.04.05M.03.1L.05.06L.03.03M.055-.18L.075-.15L.06-.135');
 
 export class OutbreakView extends BattleView {
   get key() { return 'glint-outbreak'; }
@@ -47,12 +25,12 @@ export class OutbreakView extends BattleView {
     const { drone, by, at, cap, clean } = event, { looks, battle } = this, look = drone && looks[drone.id], yours = by?.id === 0, sound = (...how) => this.onSound(...how);
     if (yours && drone) Object.assign(this, { landed: 0, clean: clean || Boolean(cap) || kind === 'snatch' });
     if (kind === 'wave') {
-      const middle = { x: field.width / 2, y: field.height / 2 + (this.turned ? 0 : 3) };
-      this.note(`Wave ${event.wave}`, middle, colors.text, 3.4, 1.5);
+      const next = Object.keys(kinds).find(name => kinds[name].from === event.wave && event.wave > 1 && name !== 'zero');
+      this.cross(event.boss ? 'Patient Zero' : `Wave ${event.wave}`, event.boss ? `Wave ${event.wave} of ${waves}` : event.wave === waves - 1 ? 'The last one before the boss' : next ? `New: ${hosts[next].name}s` : '', event.boss ? hosts.zero.main : next ? hosts[next].main : colors.text, 1.6);
       if (event.boss) this.react('Here comes Patient Zero!', 'shocked');
       else if (event.wave === waves - 1) this.react('Almost there!', 'worried');
       else if (event.wave === 1) this.react('I’ve got your back!', 'ready');
-      sound(event.boss ? 'capLost' : 'go');
+      if (event.boss) sound('capLost');
     } else if (kind === 'cleared') {
       if (event.wave < waves) {
         this.announce(`Wave ${event.wave} cleared`, colors.gold, 4);
@@ -63,8 +41,7 @@ export class OutbreakView extends BattleView {
     else if (kind === 'arrive') {
       Object.assign(look, { born: this.time, fell: -9, squash: 0, flash: 9, lean: 0 });
       this.splash(drone, this.side(drone).main, 5, .5);
-      // Tell what a new kind does, the first time.
-      if (kinds[drone.kind].from === battle.wave && battle.wave > 1 && drone.kind !== 'zero') this.announce(`${this.side(drone).name}s are here`, this.side(drone).main, 3);
+      this.beams.push({ x: drone.x, y: drone.y, color: this.side(drone).main, age: 0, size: drone.size / body });
     } else if (kind === 'tell') {
       if (drone.kind === 'overloader' || drone.kind === 'zero') sound('charge');
     } else if (kind === 'strike') {
@@ -80,6 +57,7 @@ export class OutbreakView extends BattleView {
       sound('capLost');
     } else if (kind === 'burst') {
       this.rings.push({ at: { x: drone.x, y: drone.y }, color: hosts.overloader.main, age: 0, wide: event.reach - .7 });
+      this.boom(drone, event.reach * 1.5);
       this.splash(drone, hosts.overloader.main, 16, 1.5);
       this.splash(drone, colors.white, 8, 1.2);
       look.fell = -9;
@@ -107,8 +85,8 @@ export class OutbreakView extends BattleView {
       this.splash(drone, side.main, cap || snatched ? 8 : 9);
       if (!cap && !snatched) return sound('crash');
       this.stars(drone, special ? 40 : 18);
-      this.rings.push({ at: { x: drone.x, y: drone.y }, color: colors.gold, age: 0, wide: special ? 2.6 : 1.6 });
-      this.note(snatched ? 'SNATCHED!' : 'CAPSHOT!', drone, colors.gold, special ? 2.6 : 1.5, special ? 1.1 : .7, (drone.size - body) * 2);
+      this.boom(drone, special ? 3.6 + 1.6 * drone.size : 3.2);
+      this.note(this.praise(snatched), drone, colors.gold, special ? 2.6 : 1.5, special ? 1.1 : .7, (drone.size - body) * 2);
       // There are many of these, so only the last of a wave and the big ones slow the world down.
       if (!this.still) {
         this.hold = special ? freeze : freeze / 3;
@@ -116,7 +94,7 @@ export class OutbreakView extends BattleView {
       }
       if (special) this.shake = 0;
       navigator.vibrate?.(special ? 60 : 25);
-      sound('capshot');
+      sound('capshot', this.chained);
       if (snatched) {
         sound('grab', this.row++);
         this.onState();
@@ -142,9 +120,9 @@ export class OutbreakView extends BattleView {
     this.remains = 2.2;
     const at = this.battle.drones[winner];
     this.last = { x: at.x, y: at.y };
-    Object.assign(this, { notes: [], drops: [], alarms: [], callout: null });
+    Object.assign(this, { notes: [], drops: [], alarms: [], bursts: [], callout: null });
     if (won) this.stars(this.last, 60, 2);
-    this.note(won ? 'You made it!' : 'Overrun', this.last, won ? colors.gold : this.side(at).main, 1.8, 9, won ? .5 : 1);
+    this.end(won ? 'You made it!' : 'Overrun', won ? colors.gold : this.side(at).main, won);
     if (won) navigator.vibrate?.([60, 70, 160]);
     // This time Glint is on your side.
     this.react(won ? 'We did it!' : wave === waves ? 'So close!' : 'We’ll get them!', won ? 'won' : 'lost');
@@ -160,6 +138,8 @@ export class OutbreakView extends BattleView {
       over: [won ? 'You made it!' : 'Overrun', won ? `All ${waves} waves in ${clock(Math.max(1, Math.round(time)))}${this.record ? ', your fastest' : ` · ${record}`}` : `Wave ${wave} of ${waves}${this.record ? ', your best yet' : ` · ${record}`}`]
     }[state];
   }
+
+  get ending() { return { winner: this.battle.winner, scores: [this.battle.drones[0].score], kind: this.battle.drones[this.battle.winner ?? 1]?.kind }; }
 
   get results() {
     const { score, outs, fired, hits } = this.battle.drones[0];
@@ -244,14 +224,9 @@ export class OutbreakView extends BattleView {
     const scale = size * large * grown * (gone ? 1 - down ** 3 : 1);
     pen.scale(scale * (1 + wide), scale * (1 - wide));
     if (!gone) pen.rotate(.045 * look.lean + (still ? 0 : .05 * Math.sin(time * 6 + id)));
-    this.body(white ? { ...side, main: colors.white, cap: colors.white, dark: colors.hull } : side, {
-      look: look.look, move: Math.max(-1, Math.min(1, way.x / 7.5)), eyes: 'broken', blink: !still && (time + 1.7 * id) % 3.1 < .12, flicker: still ? 0 : Math.sin(time * 40 + id), cap: !gone || look.capped
-    });
-    pen.fillStyle = kind === 'overloader' || kind === 'zero' ? side.main : plate;
-    for (const path of armour[kind]) pen.fill(path);
-    pen.strokeStyle = white ? colors.white : side.main;
-    pen.lineWidth = .009;
-    pen.stroke(cracks);
+    this.infected(kind, {
+      look: look.look, move: Math.max(-1, Math.min(1, way.x / 7.5)), blink: !still && (time + 1.7 * id) % 3.1 < .12, flicker: still ? 0 : Math.sin(time * 40 + id), cap: !gone || look.capped
+    }, white);
     pen.restore();
     if (gone || drone.health > drone.whole - .01) return;
     const top = high - 2.2 * large, long = 1.9 * large;
