@@ -622,12 +622,17 @@ dialog::backdrop{background:#060a12b8}
 dialog h2{margin:0 0 8px;font-size:25px;line-height:1.2}dialog p{margin:0 0 16px;font-size:14px;color:#acb7c8}
 dialog label{display:grid;gap:6px;font-size:14px}
 dialog :is(input,select,textarea){font:inherit;padding:11px 12px;border:1px solid #ffffff2e;border-radius:12px;background:#0c121c;color:inherit}
-#new-game .record{margin:8px 0 14px}#new-game .train{width:100%;margin-top:10px}#new-game .none{margin:10px 0 0}#new-game{padding-bottom:0}#new-game .actions{position:sticky;bottom:0;margin-top:6px;padding:12px 0 22px;background:#141d2b}
+#new-game .record{margin:8px 0 14px}#new-game .train{width:100%;margin-top:10px}#new-game{padding-bottom:0}#new-game .actions{position:sticky;bottom:0;margin-top:6px;padding:12px 0 22px;background:#141d2b}
+#puzzles{box-sizing:border-box;width:360px;padding-bottom:0}#puzzles .primary{width:100%}
+#puzzles .more{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#puzzles select{min-width:0;width:100%;font-size:14px}#puzzles .actions button{max-width:none}
+#puzzles h3{margin:20px 0 6px;font-size:14px;font-weight:500;color:var(--sky)}#puzzles p{margin-bottom:10px}#puzzles .found:empty{display:none}
+#puzzles .names{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}#puzzles .names label{margin:0;min-width:0}#puzzles input{box-sizing:border-box;width:100%}
+#puzzles .actions{position:sticky;bottom:0;margin:0;padding:8px 0 22px;background:#141d2b}
 /* On a phone on its side, the choices stand beside each other. */
 @media (max-height:460px) and (min-width:600px){
   #new-game{max-width:560px}
   #new-game form{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;align-items:center}
-  #new-game :is(h2,.train,.none,.actions){grid-column:1/-1}
+  #new-game :is(h2,.train,.actions){grid-column:1/-1}
   #new-game form>label{grid-area:2/1;margin:0}#new-game .record{grid-area:3/1;margin:0}
   #new-game .record+label{grid-area:2/2}#new-game .switch{grid-area:3/2}
   #new-game form select{width:100%;min-width:0}

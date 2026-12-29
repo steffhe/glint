@@ -1380,7 +1380,7 @@ function connect() {
   agents = new Agents($('connect-agents'), { server: voiceServer, onNote: note, onChange: checkSessions });
   let glance;
   game = new Game($('chess'), {
-    newDialog: $('new-game'), crownDialog: $('crown'), shown: () => pager?.page === table, onFeel: (...felt) => play(table, ...felt),
+    newDialog: $('new-game'), puzzleDialog: $('puzzles'), crownDialog: $('crown'), shown: () => pager?.page === table, onFeel: (...felt) => play(table, ...felt),
     // Glint would hear it and wonder what it was.
     onSound: name => { if (!talk?.voice && !mic) sound(name); },
     // It keeps an eye on the piece you take and on its own.

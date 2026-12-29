@@ -486,11 +486,26 @@
       <label>You play <select name="side"><option value="1">White, and begin</option><option value="-1">Black</option></select></label>
       <label class="switch"><input type="checkbox" name="sound"> Sounds from the board</label>
       <button type="submit" value="puzzles" class="train"></button>
-      <p class="none">Finish a game, and the chances you missed become puzzles here.</p>
       <div class="actions">
         <button type="submit" value="start" class="primary">Start</button>
         <button type="submit" value="cancel">Cancel</button>
       </div>
+    </form>
+  </dialog>
+  <dialog id="puzzles" aria-labelledby="puzzles-title">
+    <form method="dialog">
+      <h2 id="puzzles-title">Puzzles</h2>
+      <p class="about"></p>
+      <button type="submit" value="own" class="primary"></button>
+      <div class="more"><select name="difficulty" aria-label="How hard should Lichess’s puzzles be?"></select><button type="submit" value="lichess">From Lichess</button></div>
+      <h3>Your games on other sites</h3>
+      <p>Glint makes puzzles from the games you finish there. It only needs your username.</p>
+      <div class="names">
+        <label>Lichess <input name="lichess" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Username"></label>
+        <label>Chess.com <input name="chesscom" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Username"></label>
+      </div>
+      <p class="found" role="status"></p>
+      <div class="actions"><button type="submit" value="cancel">Close</button></div>
     </form>
   </dialog>
   <dialog id="crown" aria-labelledby="crown-title">

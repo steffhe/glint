@@ -24,7 +24,7 @@ const kinds = {
   puzzle: {
     fen: value => /^[1-8pnbrqkPNBRQK/]{15,71} [wb] [KQkq-]{1,4} [a-h1-8-]{1,2} \d{1,3} \d{1,4}$/.test(value), missed: value => step.test(value),
     line: value => Array.isArray(value) && value.length > 1 && value.length < 7 && value.length % 2 === 0 && value.every(move => step.test(move)),
-    at: time, tried: maybe(time), solved: maybe(time)
+    at: time, from: maybe(value => value === 'lichess' || value === 'chesscom'), tried: maybe(time), solved: maybe(time)
   },
   video: {
     video: maybe(value => /^[\w-]{11}$/.test(value)), list: maybe(value => /^[\w-]{12,64}$/.test(value)),

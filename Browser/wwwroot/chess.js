@@ -58,6 +58,17 @@ export const castles = m => m >> 17 === castling;
 export const from = m => m & 127, to = m => m >> 7 & 127, becomes = m => m >> 14 & 7;
 export const text = m => nameOf(from(m)) + nameOf(to(m)) + (becomes(m) ? letters[becomes(m)] : '');
 
+// Finds the move that people write as Nf3, exd5, O-O or e8=Q+.
+export function read(game, san) {
+  const plain = san.replace(/[+#!?]+$/, '').replaceAll('0', 'O');
+  if (/^O-O(-O)?$/.test(plain)) return game.moves.find(m => castles(m) && to(m) > from(m) === (plain === 'O-O'));
+  const [, kind, column, row, square, crown] = /^([NBRQK]?)([a-h]?)([1-8]?)x?([a-h][1-8])=?([NBRQ]?)$/.exec(plain) ?? [];
+  if (!square) return undefined;
+  const piece = kind ? letters.indexOf(kind.toLowerCase()) : pawn, name = m => nameOf(from(m));
+  return game.moves.find(m => to(m) === squareOf(square) && Math.abs(game.board[from(m)]) === piece && !castles(m)
+    && becomes(m) === (crown ? letters.indexOf(crown.toLowerCase()) : 0) && (!column || name(m)[0] === column) && (!row || name(m)[1] === row));
+}
+
 export class Chess {
   constructor(fen = start) {
     const [rows, turn, rights, passing, quiet = 0] = fen.split(' ');
