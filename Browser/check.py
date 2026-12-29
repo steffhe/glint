@@ -1473,6 +1473,112 @@ def chess(page, name, press, touch):
     assert page.evaluate(skill) == .75
     press("#chess .undo")
     assert page.evaluate(skill) == .5
+    # In this game you missed a queen. You give it up, and Glint makes a puzzle of it.
+    seed("e2e4 e7e5 g1f3 d8g5 b1c3 g5d8 a2a3 a7a6 b2b3 b7b6 h2h3 h7h6 c1b2 c8b7 f1e2 f8e7 e1g1 g8f6 d2d3 d7d6 d1d2 b8d7", 1)
+    dialog, train, puzzles = page.locator("#puzzles"), page.locator("#chess .train"), "JSON.parse(localStorage['glint-chess-puzzles'] ?? '[]')"
+    expect(train).to_be_hidden()
+    press("#chess .new")
+    expect(page.locator("#new-game .train")).to_have_text("Puzzles")
+    page.locator("#new-game [name=side]").select_option("1")
+    press("#new-game [value=start]")
+    expect(train).to_be_visible()
+    expect(page.locator("#chess .undo")).to_be_hidden()
+    press("#chess .train")
+    expect(dialog.locator("[value=own]")).to_have_text("From your games · 1", timeout=30000)
+    press("#puzzles [value=cancel]")
+    assert page.evaluate(puzzles + ".map(({ line }) => line.slice(0, 2).join())") == ["d8g5,f3g5"]
+    # A wrong move goes back.
+    press("#chess .train")
+    press("#puzzles [value=own]")
+    expect(line).to_have_text("Find the best move")
+    expect(more).to_have_text(re.compile("^You missed this on "))
+    expect(square("g5")).to_have_attribute("aria-label", "g5, black queen")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-chess-puzzle.png")
+    tap("b1")
+    tap("c3")
+    expect(line).to_have_text("You played that back then")
+    expect(line).to_have_text("Try another move")
+    expect(square("b1")).to_have_attribute("aria-label", "b1, white knight")
+    # The first hint is the piece, and the second is its square.
+    press("#chess .seat")
+    expect(line).to_have_text("Look at your knight")
+    expect(page.locator(f"{squares} .advised")).to_have_count(0)
+    press("#chess .seat")
+    expect(line).to_have_text("Try knight to g5")
+    expect(page.locator(f"{squares} .advised.target")).to_have_count(1)
+    def solve():
+        """Finds every move of the puzzle."""
+        for move in page.evaluate(puzzles + "[0].line.filter((_, i) => i % 2)"):
+            expect(page.locator(f"{squares} .mine[aria-label^={move[:2]}]")).to_have_count(1)
+            if not page.locator(f"{squares} .chosen[aria-label^={move[:2]}]").count():
+                tap(move[:2])
+            tap(move[2:4])
+    solve()
+    expect(more).to_have_text("I’ll ask you again later. Tap me for one from Lichess")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-chess-solved.png")
+    assert page.evaluate(puzzles + "[0].solved") is None
+    press("#chess .new")
+    expect(line).to_have_text("Your turn")
+    # The next time you find it by yourself, and then it is done.
+    press("#chess .new")
+    expect(page.locator("#new-game .train")).to_have_text("Puzzles · 1")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-chess-puzzles.png")
+    press("#new-game [value=puzzles]")
+    expect(dialog.locator(".about")).to_have_text("Chances you missed in your own games.")
+    press("#puzzles [value=own]")
+    expect(line).to_have_text("Find the best move")
+    solve()
+    expect(more).to_have_text("Tap me for one from Lichess")
+    assert page.evaluate(puzzles + "[0].solved > 0")
+    # Lichess has more of them, unless it doesn't answer.
+    cors, down = {"Access-Control-Allow-Origin": "*"}, [True]
+    def lichess(route):
+        url = route.request.url
+        if "/api/puzzle/next" in url:
+            assert url.endswith("?difficulty=easiest"), url
+            if down.pop() if down else False:
+                return route.abort()
+            return route.fulfill(headers=cors, json=dict(game=dict(pgn="e4 e5 Bc4 Nc6 Qh5 Nf6"), puzzle=dict(id="x", rating=812, solution=["h5f7"])))
+        if "/nobody" in url:
+            return route.fulfill(status=404, headers=cors)
+        assert "/api/games/user/someone?max=10" in url, url
+        route.fulfill(headers=cors, body=json.dumps(dict(variant="standard", createdAt=1798000000000, players=dict(white=dict(user=dict(name="x")), black=dict(user=dict(name="Someone"))),
+                                                         moves="e4 e5 Qh5 Nc6 Qg4 a6 Qg5 a5 a3 a4")) + "\n")
+    page.route("https://lichess.org/**", lichess)
+    press("#chess .seat")
+    expect(line).to_have_text("No puzzle came")
+    expect(more).to_have_text("Couldn’t reach Lichess. Tap me to try again")
+    press("#chess .seat")
+    expect(line).to_have_text("Find the best move")
+    expect(more).to_have_text("From Lichess, rated 812")
+    expect(page.locator(f"{squares} .mine[aria-label^=h5]")).to_have_count(1)
+    tap("h5")
+    tap("f7")
+    expect(more).to_have_text("Tap me for the next one")
+    press("#chess .new")
+    expect(line).to_have_text("Your turn")
+    # With your name there, your games from Lichess become puzzles too.
+    press("#chess .train")
+    name_there, found = dialog.locator("[name=lichess]"), dialog.locator(".found")
+    name_there.fill("nobody")
+    name_there.press("Enter")
+    expect(found).to_have_text("Lichess knows no one called nobody.")
+    name_there.fill("someone")
+    name_there.press("Enter")
+    expect(found).to_have_text("Lichess: 1 new puzzle in 1 game.", timeout=30000)
+    assert page.evaluate(puzzles + ".at(-1).line.slice(0, 2).join()") == "g4g5,d8g5"
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-chess-lichess.png")
+    press("#puzzles [value=own]")
+    expect(more).to_have_text(re.compile("^You missed this on Lichess, "))
+    assert square("a1").bounding_box()["y"] < square("a8").bounding_box()["y"]
+    press("#chess .new")
+    expect(line).to_have_text("Your turn")
+    expect(page.locator("#chess .undo")).to_be_disabled()
+    assert page.evaluate("JSON.parse(localStorage['glint-chess']).played.length") == 0
 
 
 def capshots(page, name, press, touch):

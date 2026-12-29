@@ -233,6 +233,23 @@ test('saved videos and channels are shared, and the same one is not there twice'
   assert.deepEqual(phone.read('youtube'), [video('a')]);
 });
 
+test('chess puzzles are shared, and one that is solved is solved everywhere', async () => {
+  const puzzle = { id: 'pabc-1', fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 1', line: ['d8g5', 'f3g5'], missed: 'b1c3', at: 1798000000000 };
+  const cloud = server(), phone = device(cloud, { 'glint-chess-puzzles': [puzzle] }), computer = device(cloud, {});
+  await phone.pass();
+  await phone.pass();
+  await computer.pass();
+  assert.deepEqual(computer.read('chess-puzzles'), [puzzle]);
+  computer.write('chess-puzzles', [{ ...puzzle, tried: 1798000001000, solved: 1798000001000 }]);
+  await computer.pass();
+  await phone.pass();
+  assert.equal(phone.read('chess-puzzles')[0].solved, 1798000001000);
+  // A puzzle that makes no sense stays out.
+  phone.write('chess-puzzles', [{ ...puzzle, id: 'other', line: ['d8g5'] }, ...phone.read('chess-puzzles')]);
+  await phone.pass();
+  assert.deepEqual(cloud.kept.get('shared').items.map(({ id }) => id), ['pabc-1']);
+});
+
 test('devices that already shared other things also look before they send their videos', async () => {
   const cloud = server(), saved = id => ({ 'glint-todo': [todo('a')], 'glint-youtube': [video(id)] }), phone = device(cloud, saved('p')), computer = device(cloud, saved('c'));
   await phone.pass();

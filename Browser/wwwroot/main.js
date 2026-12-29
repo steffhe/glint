@@ -79,7 +79,7 @@ function hint() {
     case keys: return last ? 'Swipe down for more keys · Hold one to change it' : 'Swipe up for more keys · Hold one to change it';
     case code: return !github.data ? 'Swipe for more' : at < 1 ? 'Swipe up for builds and pull requests' : 'Tap one to open it on GitHub';
     case mind: return !memory.notes ? 'Swipe for more' : at < memory.talks ? 'Swipe up for what we’ve talked about' : 'Swipe down for what I know about you';
-    case table: return game.tour ? 'Swipe the board · Tap Glint for the next mistake' : 'Tap or drag a piece to move it · Tap Glint for a hint';
+    case table: return game.puzzle ? game.puzzle.done ? 'Tap Glint to go on' : 'Find the best move · Tap Glint for a hint' : game.tour ? 'Swipe the board · Tap Glint for the next mistake' : 'Tap or drag a piece to move it · Tap Glint for a hint';
     case arena: return capshots.hint;
     default: return notice.hidden || folding ? pager.order.length > 1 ? welcome : 'Tap the star for faces and pages' : 'Tap the alert to open it · Swipe it up to put it away';
   }
@@ -635,7 +635,7 @@ function placeFace(offset) {
 // How Glint takes what happens on the chessboard or in Capshots. During a conversation, the conversation has the face.
 function play(page, feeling, ...kings) {
   kings.forEach((square, index) => setTimeout(() => {
-    if (feeling !== 'draw' && game.over) celebrate(() => pager.page === table ? { ...centre(square.getBoundingClientRect()), size: 20 } : null);
+    if (feeling === 'solved' || feeling !== 'draw' && game.over) celebrate(() => pager.page === table ? { ...centre(square.getBoundingClientRect()), size: 20 } : null);
   }, 1100 * index));
   if (pager.page === table && $('hint').classList.contains('resting')) say();
   if (talk || resting || night) return;
@@ -646,7 +646,7 @@ function play(page, feeling, ...kings) {
   }
   const [mood, felt] = {
     ready: ['Classic'], thinking: ['Thinking'], shocked: ['Classic', 'Surprised'], pleased: ['Classic', 'Happy'],
-    worried: ['Classic', 'Sad'], draw: ['Classic', 'Curious'], won: ['Happy'], lost: ['Classic', 'Sad']
+    worried: ['Classic', 'Sad'], draw: ['Classic', 'Curious'], won: ['Happy'], lost: ['Classic', 'Sad'], solved: ['Classic', 'Happy']
   }[feeling];
   api.Select(mood);
   if (felt) api.Feel(felt);
@@ -1385,7 +1385,7 @@ function connect() {
   agents = new Agents($('connect-agents'), { server: voiceServer, onNote: note, onChange: checkSessions });
   let glance;
   game = new Game($('chess'), {
-    newDialog: $('new-game'), crownDialog: $('crown'), shown: () => pager?.page === table, onFeel: (...felt) => play(table, ...felt),
+    newDialog: $('new-game'), puzzleDialog: $('puzzles'), crownDialog: $('crown'), shown: () => pager?.page === table, onFeel: (...felt) => play(table, ...felt),
     // Glint would hear it and wonder what it was.
     onSound: name => { if (!talk?.voice && !mic) sound(name); },
     // It keeps an eye on the piece you take and on its own.
@@ -1554,6 +1554,7 @@ function connect() {
       if (kinds.includes('todo')) today.refresh();
       if (kinds.includes('reminder') || kinds.includes('note')) notes.refresh();
       if (kinds.includes('chess')) game.refresh();
+      if (kinds.includes('puzzle')) game.mark();
       if (kinds.includes('video') || kinds.includes('channel')) youtube.refresh();
     }
   });

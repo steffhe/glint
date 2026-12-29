@@ -1,8 +1,9 @@
 import { spring } from './liquid.js';
+import { difficulties, games, puzzle, sites } from './sites.js';
 import { Chess, becomes, between, castles, from, levels, matching, nameOf, stride, text, to, won, worth } from './chess.js';
 
 // The chess page: you against Glint, on a board where the pieces are drops of liquid.
-const key = 'glint-chess', recordKey = 'glint-chess-record', othersKey = 'glint-chess-others', soundKey = 'glint-chess-sound', pause = 650;  // Even an easy move takes Glint a moment.
+const key = 'glint-chess', recordKey = 'glint-chess-record', othersKey = 'glint-chess-others', soundKey = 'glint-chess-sound', puzzlesKey = 'glint-chess-puzzles', minedKey = 'glint-chess-mined', namesKey = 'glint-chess-names', difficultyKey = 'glint-chess-difficulty', kept = 40, hour = 3600000, pause = 650;  // Even an easy move takes Glint a moment.
 const names = ['', 'pawn', 'knight', 'bishop', 'rook', 'queen', 'king'];
 const shapes = ['',
   '<circle cx="20" cy="13" r="6"/><path d="M16.5 20H23.5Q23 25 26.5 28Q29 30 29 33H11Q11 30 13.5 28Q17 25 16.5 20Z"/>',
@@ -25,7 +26,11 @@ const lines = {
   crowned: ['Meet my new {piece}!'],
   worried: ['Hmm, I’m in trouble', 'You’re good at this', 'This looks bad for me'],
   proud: ['I like my chances', 'This is going well'],
-  sure: ['I see something…', 'You won’t like this']
+  sure: ['I see something…', 'You won’t like this'],
+  right: ['Yes! What now?', 'Good! And then?', 'Right! Go on'],
+  wrong: ['Not quite', 'Hmm, not that one', 'There’s something better'],
+  solved: ['You found it!', 'That’s the one!', 'Brilliant!'],
+  helped: ['That’s it!', 'There it is!']
 };
 const after = { won: ['Well played!', 'I want a rematch!', 'How did you do that?'], lost: ['Good game!', 'That was fun!', 'Another one?'] };
 
@@ -34,11 +39,13 @@ export class Game {
   asked = 0;
   men = new Map();  // The piece on each square.
   squares = new Map();
+  queue = [];  // Games to look for puzzles in.
+  news = {};  // What came of asking each site for your games.
 
   // onFeel tells how Glint takes it, onLook where it looks, and onSound what there is to hear.
-  constructor(root, { newDialog, crownDialog, onFeel, onLook, onSound, shown }) {
+  constructor(root, { newDialog, puzzleDialog, crownDialog, onFeel, onLook, onSound, shown }) {
     const find = name => root.querySelector(name);
-    Object.assign(this, { root, newDialog, crownDialog, onFeel, onLook, onSound, shown, seat: find('.seat'), board: find('.squares'), line: find('p'), more: find('small'), undo: find('.undo'), past: find('.past') });
+    Object.assign(this, { root, newDialog, puzzleDialog, crownDialog, onFeel, onLook, onSound, shown, seat: find('.seat'), board: find('.squares'), line: find('p'), more: find('small'), undo: find('.undo'), past: find('.past') });
     for (let row = 0; row < 8; row++) for (let column = 0; column < 8; column++) {
       const at = 16 * row + column, button = make('button', (row + column) % 2 ? 'dark' : '');
       button.onclick = () => this.tap(at);
@@ -57,14 +64,33 @@ export class Game {
     this.leaf();
     this.undo.onclick = () => this.takeBack();
     this.seat.onclick = () => this.poke();
-    find('.new').onclick = () => this.ask();
+    find('.new').onclick = () => this.puzzle ? this.leave() : this.ask();
+    this.train = find('.train');
+    this.train.onclick = () => this.askPuzzles();
     newDialog.querySelector('[name=level]').append(...[[matching, 'Match me (follows how you play)'], ...levels.map(({ name }, value) => [value, name])].map(([value, name]) => Object.assign(make('option', '', name), { value })));
     newDialog.querySelector('[name=level]').onchange = () => this.tellRecord();
     newDialog.querySelector('[name=sound]').onchange = e => localStorage.setItem(soundKey, e.target.checked ? 'on' : 'off');
     newDialog.querySelector('form').onsubmit = e => {
       if (e.submitter?.value === 'cancel') return;
+      if (e.submitter?.value === 'puzzles') return this.askPuzzles();
       const { level, side } = e.target.elements;
       this.begin(Number(level.value), Number(side.value));
+    };
+    const { elements } = puzzleDialog.querySelector('form');
+    elements.difficulty.append(...Object.entries(difficulties).map(([value, rating]) => Object.assign(make('option', '', `${value[0].toUpperCase()}${value.slice(1)}, ${rating}`), { value })));
+    elements.difficulty.onchange = e => localStorage.setItem(difficultyKey, e.target.value);
+    for (const site of Object.keys(sites)) {
+      elements[site].onchange = e => this.rename(site, e.target.value.trim());
+      // Enter would press the first button.
+      elements[site].onkeydown = e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        e.target.blur();
+      };
+    }
+    puzzleDialog.querySelector('form').onsubmit = e => {
+      if (e.submitter?.value === 'own') this.pose();
+      if (e.submitter?.value === 'lichess') this.borrow();
     };
     crownDialog.querySelector('form').onsubmit = e => {
       const move = this.crowns?.find(m => becomes(m) === Number(e.submitter?.value));
@@ -73,6 +99,8 @@ export class Game {
     crownDialog.onclose = () => { if (this.selected !== null) this.select(null); };
     this.load();
     this.lay();
+    // The last game may have ended without anyone looking for puzzles in it.
+    if (this.over) setTimeout(() => { if (this.over && !this.puzzle) this.dig(); }, 4000);
     // Another tab may have played on.
     addEventListener('storage', e => {
       if (e.key === key) this.refresh();
@@ -81,6 +109,7 @@ export class Game {
 
   // The game went on in another tab or on another device.
   refresh() {
+    if (this.puzzle) return;  // It will be there when you are done.
     this.stop();
     this.crowns = null;
     if (this.crownDialog.open) this.crownDialog.close();
@@ -93,6 +122,7 @@ export class Game {
   load() {
     this.selected = this.last = this.hint = this.quip = this.tour = null;
     this.adapted = false;
+    this.mined = 0;
     let saved;
     try { saved = JSON.parse(localStorage.getItem(key)); } catch { /* A new game, then. */ }
     this.level = levels[saved?.level] || saved?.level === matching ? saved.level : 1;
@@ -116,7 +146,7 @@ export class Game {
   }
 
   // It says when Glint has yet to answer, because only this device should do that.
-  save() { localStorage.setItem(key, JSON.stringify({ level: this.level, skill: this.skill, side: this.side, played: this.played, ...!this.mine && !this.over && { wait: true } })); }
+  save() { if (!this.puzzle) localStorage.setItem(key, JSON.stringify({ level: this.level, skill: this.skill, side: this.side, played: this.played, ...!this.mine && !this.over && { wait: true } })); }
 
   // How well Glint plays when it follows you. It begins at the level you played last.
   get near() { return this.skill ?? (this.level === matching ? 1 : this.level); }
@@ -131,11 +161,14 @@ export class Game {
     this.save();
   }
 
-  get mine() { return this.game.turn === this.side && !this.over; }
-  get going() { return this.played.length > 0 && !this.over; }
+  get mine() { return this.game.turn === this.side && !this.over && !this.puzzle?.busy; }
+  get going() { return this.played.length > 0 && !this.over || Boolean(this.puzzle); }
 
   // Whether it is Glint's turn while you look at the board.
-  look() { if (this.shown() && !this.mine && !this.over && !this.thinking) this.think(); }
+  look() {
+    if (this.shown()) this.gather();
+    if (!this.puzzle && this.shown() && !this.mine && !this.over && !this.thinking) this.think();
+  }
 
   ask() {
     const { level, side } = this.newDialog.querySelector('form').elements;
@@ -143,6 +176,8 @@ export class Game {
     side.value = this.side;
     this.newDialog.querySelector('[name=sound]').checked = localStorage.getItem(soundKey) !== 'off';
     this.tellRecord();
+    const { length } = this.unsolved;
+    this.newDialog.querySelector('.train').textContent = `Puzzles${length ? ` · ${length}` : ''}`;
     this.newDialog.showModal();
   }
 
@@ -180,6 +215,7 @@ export class Game {
 
   // Tapping Glint gives you a hint. After the game, it takes you from mistake to mistake, and back to the end.
   poke() {
+    if (this.puzzle) return this.nudge();
     if (this.thinking) return;
     if (this.tour) {
       const { at, mistakes } = this.tour, end = this.played.length, next = mistakes.find(({ index }) => index + 1 > (at === end ? 0 : at));
@@ -192,8 +228,10 @@ export class Game {
   }
 
   begin(level, side) {
+    // A game you gave up can have chances in it too.
+    if (!this.over && this.played.length > 20) this.dig();
     if (level === matching) this.skill = this.near;
-    Object.assign(this, { level, side, game: new Chess(), played: [], over: null, loser: 0, last: null, selected: null, hint: null, tour: null, quip: null, adapted: false });
+    Object.assign(this, { level, side, game: new Chess(), played: [], over: null, loser: 0, last: null, selected: null, hint: null, tour: null, quip: null, adapted: false, mined: 0 });
     if (side > 0) this.speak('start');
     this.stop();
     this.save();
@@ -216,7 +254,7 @@ export class Game {
     } while (this.played.length && this.game.turn !== this.side);
     this.over = this.last = this.selected = this.hint = this.tour = this.quip = null;
     this.adapted = false;
-    this.loser = 0;
+    this.loser = this.mined = 0;
     this.save();
     this.lay();
     this.onFeel('ready');
@@ -228,6 +266,7 @@ export class Game {
     this.thinking = false;
     clearTimeout(this.musing);
     clearTimeout(this.waiting);
+    clearTimeout(this.coming);
     // It can't hear that you changed your mind while it thinks.
     this.worker?.terminate();
     this.worker = null;
@@ -307,6 +346,7 @@ export class Game {
   }
 
   go(m) {
+    if (this.puzzle) return this.attempt(m);
     const { game } = this, mine = game.turn === this.side;
     game.play(m);
     const taken = Math.abs(game.past.at(-6)), { check } = game, big = worth[taken] > 300;
@@ -340,6 +380,7 @@ export class Game {
     const { game, side, loser } = this, yours = loser === -side, result = !loser ? 'draw' : yours ? 'won' : 'lost';
     this.count(1);
     this.adapt(1);
+    this.dig();
     this.mark();
     this.play(result);
     if (loser) this.strike(yours ? 'You won!' : 'Glint won');
@@ -448,6 +489,251 @@ export class Game {
     }
     this.outlook = outlook;
     this.onFeel(outlook === 'worried' ? 'worried' : took || this.game.check || outlook === 'sure' ? 'pleased' : 'ready');
+  }
+
+  get puzzles() {
+    try { return JSON.parse(localStorage.getItem(puzzlesKey)).filter(({ fen, line }) => fen && line.length); } catch { return []; }
+  }
+
+  set puzzles(all) { localStorage.setItem(puzzlesKey, JSON.stringify(all)); }
+
+  // The puzzles you have yet to solve: first the new ones, and then those you needed help with.
+  get unsolved() { return this.puzzles.filter(({ solved }) => !solved).sort((a, b) => (a.tried ?? 0) - (b.tried ?? 0) || b.at - a.at); }
+
+  // Looks for puzzles in the game on the board, while you go on with something else.
+  dig() {
+    const { played, side } = this, game = played.join(' ');
+    if (played.length < 8 || localStorage.getItem(minedKey) === game || this.queue.some(each => each.game === game)) return;
+    this.queue.unshift({ played: [...played], side, at: Date.now(), game });
+    this.sift();
+  }
+
+  // Goes through the games one at a time.
+  sift() {
+    if (this.miner) return;
+    const next = this.queue[0];
+    if (!next) return;
+    const { played, side, at, from, name, game } = next, miner = this.miner = new Worker(new URL('./thinker.js', import.meta.url), { type: 'module' });
+    const done = found => {
+      miner.terminate();
+      this.miner = null;
+      this.queue = this.queue.filter(each => each !== next);
+      const all = this.puzzles, fresh = found.filter(({ id }) => !all.some(each => each.id === id)).map(each => ({ ...each, at, ...from && { from } }));
+      if (fresh.length) {
+        // The ones you solved longest ago make room.
+        const spare = all.sort((a, b) => (a.solved ?? Infinity) - (b.solved ?? Infinity) || a.at - b.at).slice(Math.max(0, all.length + fresh.length - kept));
+        this.puzzles = [...spare, ...fresh];
+      }
+      if (from && name === this.names[from]?.name) {
+        // So it goes on from here if you close the page.
+        this.setName(from, { seen: at + 1 });
+        this.news[from].found += fresh.length;
+        this.news[from].left--;
+      } else if (game) {
+        localStorage.setItem(minedKey, game);
+        if (this.over && this.played.join(' ') === game) this.mined = fresh.length;
+      }
+      if (fresh.length) this.mark();
+      this.tellPuzzles();
+      this.sift();
+    };
+    miner.onmessage = ({ data: { found } }) => done(found);
+    miner.onerror = () => done([]);
+    miner.postMessage({ what: 'puzzles', played, side });
+  }
+
+  // Your names on the sites, how far Glint has come through your games there, and when it last asked.
+  get names() {
+    try { return JSON.parse(localStorage.getItem(namesKey)) ?? {}; } catch { return {}; }
+  }
+
+  setName(site, more) { localStorage.setItem(namesKey, JSON.stringify({ ...this.names, [site]: { ...this.names[site], ...more } })); }
+
+  // You typed a name, or took it away.
+  rename(site, name) {
+    if (name === (this.names[site]?.name ?? '')) return;
+    this.queue = this.queue.filter(each => each.from !== site);
+    this.setName(site, { name, seen: 0, asked: 0 });
+    delete this.news[site];
+    this.tellPuzzles();
+    this.gather();
+  }
+
+  // Asks the sites for games you have finished since the last time.
+  async gather() {
+    for (const site of Object.keys(sites)) {
+      const { name, seen = 0, asked = 0 } = this.names[site] ?? {};
+      if (!name || Date.now() - asked < hour || this.queue.some(({ from }) => from === site)) continue;
+      this.setName(site, { asked: Date.now() });
+      this.news[site] = { asking: true };
+      this.tellPuzzles();
+      const news = { found: 0, left: 0, games: 0 };
+      let fresh = [];
+      try { fresh = await games[site](name, seen); } catch (error) {
+        news.error = error.message;
+        // Try again the next time you come by.
+        if (this.names[site]?.name === name) this.setName(site, { asked: 0 });
+      }
+      if (this.names[site]?.name !== name) continue;
+      news.left = news.games = fresh.length;
+      this.news[site] = news;
+      this.queue.push(...fresh.map(each => ({ ...each, from: site, name })));
+      this.tellPuzzles();
+      this.sift();
+    }
+  }
+
+  askPuzzles() {
+    const { puzzleDialog } = this, { elements } = puzzleDialog.querySelector('form');
+    for (const site of Object.keys(sites)) elements[site].value = this.names[site]?.name ?? '';
+    elements.difficulty.value = this.difficulty;
+    this.tellPuzzles();
+    puzzleDialog.showModal();
+    this.gather();
+  }
+
+  get difficulty() {
+    const kept = localStorage.getItem(difficultyKey);
+    return kept in difficulties ? kept : 'easiest';
+  }
+
+  tellPuzzles() {
+    const { puzzleDialog, puzzles, unsolved, news } = this, own = puzzleDialog.querySelector('[value=own]');
+    own.disabled = !puzzles.length;
+    own.textContent = `From your games${unsolved.length ? ` · ${unsolved.length}` : ''}`;
+    puzzleDialog.querySelector('.about').textContent = !puzzles.length ? 'Finish a game, and the chances you missed become puzzles here.' : unsolved.length ? 'Chances you missed in your own games.' : 'You have solved them all. You can solve them again, or get new ones.';
+    puzzleDialog.querySelector('.found').textContent = Object.entries(news).map(([site, { asking, error, left, games, found }]) => {
+      const { name } = this.names[site], label = sites[site], many = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+      if (asking) return `Asking ${label}…`;
+      if (error) return error === 'unknown' ? `${label} knows no one called ${name}.` : error === 'busy' ? `${label} is busy. Try again in a few minutes.` : `Couldn’t reach ${label}.`;
+      if (left) return `Looking through ${many(left, 'game')} from ${label}…`;
+      return games ? `${label}: ${found ? many(found, 'new puzzle') : 'no new puzzles'} in ${many(games, 'game')}.` : `No new games on ${label}.`;
+    }).join(' ');
+  }
+
+  // Puts a puzzle on the board. The game stays where you left it.
+  pose(saved) {
+    saved ??= this.unsolved[0] ?? this.puzzles.sort((a, b) => (a.solved ?? 0) - (b.solved ?? 0))[0];
+    if (!saved) return this.puzzle && this.leave();
+    this.stop();
+    const game = new Chess(saved.fen);
+    Object.assign(this, { game, side: -game.turn, played: [], over: null, loser: 0, last: null, selected: null, hint: null, tour: null, quip: 'Watch my move…' });
+    this.puzzle = { ...saved, step: 0, helped: false, nudges: 0, busy: true };
+    this.lay();
+    this.onFeel('ready');
+    this.later(900, () => this.reply());
+  }
+
+  // Gets one from Lichess. The board stays as it is until then.
+  async borrow() {
+    this.stop();
+    const waiting = this.puzzle = { borrowed: true, busy: true, asking: true, line: [] };
+    Object.assign(this, { selected: null, hint: null, quip: null });
+    this.mark();
+    this.onFeel('thinking');
+    try {
+      const found = await puzzle(this.difficulty);
+      if (this.puzzle === waiting) this.pose({ ...found, borrowed: true });
+    } catch (error) {
+      if (this.puzzle !== waiting) return;
+      Object.assign(waiting, { asking: false, error: error.message });
+      this.mark();
+      this.onFeel('worried');
+    }
+  }
+
+  // Back to the game.
+  leave() {
+    this.puzzle = null;
+    this.refresh();
+  }
+
+  // What happens next in the puzzle, unless you left it.
+  later(wait, next) {
+    clearTimeout(this.coming);
+    this.coming = setTimeout(next, wait);
+  }
+
+  // Glint's move in a puzzle.
+  reply() {
+    const { puzzle, game } = this, m = game.moves.find(each => text(each) === puzzle.line[puzzle.step]);
+    if (!m) return this.leave();
+    const taken = game.board[to(m)];
+    game.play(m);
+    puzzle.step++;
+    puzzle.nudges = 0;
+    puzzle.busy = false;
+    this.last = m;
+    this.quip = null;
+    this.move(m);
+    this.onLook(this.squares.get(to(m)));
+    this.play(game.check ? 'check' : taken ? 'take' : 'move');
+  }
+
+  // Your move in a puzzle. Any checkmate is right, and otherwise only the one it asks for.
+  attempt(m) {
+    const { puzzle, game, last } = this, { step, line, missed } = puzzle, taken = game.board[to(m)];
+    game.play(m);
+    const mate = game.over === 'checkmate', right = mate || text(m) === line[step];
+    Object.assign(this, { selected: null, hint: null, last: null });
+    puzzle.busy = true;
+    if (!right) {
+      puzzle.helped = true;
+      this.speak('wrong');
+      if (step === 1 && text(m) === missed) this.quip = 'You played that back then';
+      this.move(m);
+      this.play('bump');
+      this.onFeel('shocked');
+      return this.later(1300, () => {
+        game.back();
+        this.last = last;
+        puzzle.busy = false;
+        this.quip = 'Try another move';
+        this.lay();
+        this.onFeel('ready');
+      });
+    }
+    puzzle.step++;
+    puzzle.done = mate || puzzle.step >= line.length;
+    this.speak(!puzzle.done ? 'right' : puzzle.helped ? 'helped' : 'solved');
+    if (puzzle.done) this.settle();
+    this.move(m);
+    if (!puzzle.done) {
+      this.play(game.check ? 'check' : taken ? 'take' : 'move');
+      if (game.check) this.strike();
+      return this.later(game.check ? 1500 : 1000, () => this.reply());
+    }
+    this.play('won');
+    if (mate) {
+      this.loser = game.turn;
+      this.mark();
+      this.strike('Solved!');
+    }
+    this.onFeel('solved', this.squares.get(to(m)));
+  }
+
+  // One you solved by yourself is done. The others come back later.
+  settle() {
+    const { id, helped } = this.puzzle, now = Date.now();
+    this.puzzles = this.puzzles.map(each => each.id !== id ? each : { ...each, tried: now, ...!helped && { solved: now } });
+  }
+
+  // Glint first tells which piece to look at, and then where it goes. Once the puzzle is solved, it brings the next one.
+  nudge() {
+    const { puzzle, game } = this;
+    if (puzzle.error || puzzle.done && (puzzle.borrowed || !this.unsolved.some(({ id }) => id !== puzzle.id))) return this.borrow();
+    if (puzzle.done) return this.pose();
+    if (puzzle.busy) return;
+    const m = game.moves.find(each => text(each) === puzzle.line[puzzle.step]);
+    this.quip = `Look at your ${names[Math.abs(game.board[from(m)])]}`;
+    if (puzzle.nudges++) {
+      puzzle.helped = true;
+      this.hint = { m, since: performance.now() };
+      this.onLook(this.squares.get(to(m)));
+      return this.select(from(m));
+    }
+    this.mark();
+    this.onLook(this.squares.get(from(m)));
   }
 
   // Shows the board as it was after so many moves.
@@ -613,23 +899,35 @@ export class Game {
     }
     this.root.classList.toggle('over', Boolean(over));
     this.undo.disabled = this.played.length < (side > 0 ? 1 : 2);
+    // Before the first move there is nothing to take back, so puzzles can have that place.
+    const { puzzle } = this;
+    this.train.hidden = Boolean(puzzle) || !this.undo.disabled;
+    this.undo.hidden = Boolean(puzzle) || !this.train.hidden;
+    this.root.querySelector('.new').textContent = puzzle ? 'Back to game' : 'New game';
+    this.root.classList.toggle('solved', Boolean(puzzle?.done));
     const lead = [...game.board].reduce((sum, piece) => sum + Math.sign(piece) * side * [0, 1, 3, 3, 5, 9, 0][Math.abs(piece)], 0);
     const { thinking, hint, quip, tour } = this, end = this.played.length, name = m => `${names[Math.abs(game.board[to(m)])]} to ${nameOf(to(m))}`, big = each => each[0].toUpperCase() + each.slice(1);
     const standing = this.name + (lead ? ` · ${lead > 0 ? 'You lead' : 'Glint leads'} by ${Math.abs(lead)}` : '');
-    this.seat.setAttribute('aria-label', over ? tour ? 'Next mistake, or the end of the game' : 'Look back at the game' : 'Ask Glint for a hint');
+    this.seat.setAttribute('aria-label', puzzle?.error ? 'Try again' : puzzle?.done ? 'Next puzzle' : over ? tour ? 'Next mistake, or the end of the game' : 'Look back at the game' : 'Ask Glint for a hint');
     this.root.classList.toggle('touring', Boolean(tour));
     this.board.classList.toggle('leafing', Boolean(tour));
     if (tour) {
       this.past.querySelector('input').value = tour.at;
       [...this.past.querySelectorAll('i')].forEach((dot, i) => dot.classList.toggle('here', tour.mistakes[i] === tour.slip));
     } else this.point();
-    if (thinking === 'review') this.say('Thinking back…', this.name);
+    if (puzzle && !puzzle.fen) this.say(puzzle.asking ? 'Finding a puzzle…' : 'No puzzle came', puzzle.asking ? 'From Lichess' : `${puzzle.error === 'busy' ? 'Lichess is busy.' : 'Couldn’t reach Lichess.'} Tap me to try again`);
+    else if (puzzle) {
+      const more = this.unsolved.filter(({ id }) => id !== puzzle.id).length, day = new Date(puzzle.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+      const next = puzzle.borrowed ? 'Tap me for the next one' : more ? `Tap me for the next one, ${more} left` : 'Tap me for one from Lichess';
+      this.say(hint ? `Try ${names[Math.abs(game.board[from(hint.m)])]} to ${nameOf(to(hint.m))}` : quip ?? (puzzle.step > 1 ? 'Find the next move' : 'Find the best move'),
+        puzzle.done ? `${puzzle.helped && !puzzle.borrowed ? 'I’ll ask you again later. ' : ''}${next}` : puzzle.borrowed ? `From Lichess, rated ${puzzle.rating}` : `You missed this on ${puzzle.from ? `${sites[puzzle.from]}, ` : ''}${day}`);
+    } else if (thinking === 'review') this.say('Thinking back…', this.name);
     else if (tour && (tour.at < end || tour.slip)) {
       const { at, slip } = tour, score = tour.scores[at] * side, ahead = score > 0 ? 'You are' : 'Glint is', yours = tour.mistakes.filter(each => each.side === side);
       const whose = slip?.side === side ? yours.length > 1 ? `Your mistake ${yours.indexOf(slip) + 1} of ${yours.length}` : 'Your mistake' : 'Glint’s mistake';
       this.say(at ? tour.told : 'The start', slip ? `${whose} · ${tour.better}` : `Move ${Math.ceil(at / 2)} · ${Math.abs(score) < 80 ? 'Even' : `${ahead} ${Math.abs(score) < 250 ? 'a little ' : ''}ahead`}`);
     } else if (tour && !tour.mistakes.length) this.say('No big mistakes!', 'Swipe the board to go through the game');
-    else if (over) this.say(over !== 'checkmate' ? 'It’s a draw' : yours ? 'Checkmate. You won!' : 'Checkmate. Glint won', draws[over] ? `${draws[over]} · Tap Glint to look back` : `${this.adapted ? yours ? 'I’ll try harder next time.' : 'I’ll go easier next time.' : after[yours ? 'won' : 'lost'][end % 3]} Tap me to look back`);
+    else if (over) this.say(over !== 'checkmate' ? 'It’s a draw' : yours ? 'Checkmate. You won!' : 'Checkmate. Glint won', draws[over] ? `${draws[over]} · Tap Glint to look back` : `${this.mined ? `${this.mined > 1 ? 'New puzzles' : 'A new puzzle'} in New game.` : this.adapted ? yours ? 'I’ll try harder next time.' : 'I’ll go easier next time.' : after[yours ? 'won' : 'lost'][end % 3]} Tap me to look back`);
     else if (hint) this.say(`Try ${names[Math.abs(game.board[from(hint.m)])]} to ${nameOf(to(hint.m))}`, standing);
     else if (thinking || !mine) this.say(quip ?? 'Glint is thinking…', standing);
     else if (last) this.say(quip ?? (check ? 'You are in check' : `Glint: ${name(last)}`), quip ? `${check ? 'Check · ' : ''}${big(name(last))}` : standing);
@@ -649,6 +947,7 @@ export class Game {
   // What Glint can tell about the game in a conversation.
   tell() {
     const { over, side } = this;
+    if (this.puzzle) return { puzzle: 'The person is solving a chess puzzle. Don’t give the answer away. Tapping your face gives a hint.', solved: Boolean(this.puzzle.done) };
     return {
       level: this.name, person_plays: side > 0 ? 'white' : 'black', moves_so_far: this.played.join(' ') || 'none',
       ...over ? { result: over !== 'checkmate' ? `draw, ${draws[over].toLowerCase()}` : this.loser === side ? 'you won' : 'the person won' } : { turn: this.mine ? 'the person' : 'you' }
