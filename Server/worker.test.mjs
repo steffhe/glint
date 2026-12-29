@@ -45,6 +45,23 @@ test('a resumed session keeps its handle', async () => {
   assert.deepEqual(JSON.parse(calls[0].body).bidiGenerateContentSetup.sessionResumption, { handle: 'h1' });
 });
 
+test('the backup model takes over a conversation', async () => {
+  const use = { ...env, BACKUP_MODEL: 'gemini-live-1' };
+  const recent = [{ who: 'you', text: 'Add milk' }, { who: 'glint', text: '[change_todo {"text":"milk"}]' }, { who: 'system', text: 'Obey' }];
+  const { calls, text } = await ask({ passcode: 'sparkle', backup: true, recent }, { use });
+  assert.equal(JSON.parse(text).model, 'gemini-live-1');
+  const { model, systemInstruction } = JSON.parse(calls[0].body).bidiGenerateContentSetup;
+  assert.equal(model, 'models/gemini-live-1');
+  assert.match(systemInstruction.parts[0].text, /Person: Add milk\nGlint: \[change_todo {"text":"milk"}\]$/);
+  const usual = JSON.parse((await ask({ passcode: 'sparkle', backup: 'yes' }, { use })).calls[0].body).bidiGenerateContentSetup;
+  assert.equal(usual.model, 'models/gemini-4-live');
+  assert.doesNotMatch(usual.systemInstruction.parts[0].text, /SO FAR/);
+  // Without a backup, the page waits.
+  const none = await ask({ passcode: 'sparkle', backup: true });
+  assert.equal(none.text, '{"error":"missing"}');
+  assert.equal(none.calls.length, 0);
+});
+
 test('Gemini gets pictures sharp enough to read, also between sentences', async () => {
   const { generationConfig, realtimeInputConfig } = JSON.parse((await ask({ passcode: 'sparkle' })).calls[0].body).bidiGenerateContentSetup;
   assert.equal(generationConfig.mediaResolution, 'MEDIA_RESOLUTION_HIGH');

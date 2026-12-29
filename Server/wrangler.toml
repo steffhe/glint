@@ -8,6 +8,9 @@ workers_dev = true
 ALLOWED_ORIGINS = "https://steffhe.github.io"
 # gemini-4-live is the voice model with a free tier.
 MODEL = "gemini-4-live"
+# Takes over while the model above has reached its free limit for the minute. Its own free limit is 5 requests
+# a minute and 20 a day, so it is only the backup. Leave it out to wait instead.
+BACKUP_MODEL = "gemini-live-1"
 # Reads each conversation once afterwards and picks out what to remember. Both have a free tier with
 # limits of their own, so the second takes over when the first is used up.
 NOTES_MODELS = "gemini-3.5-flash-lite gemini-3.1-flash-lite"
