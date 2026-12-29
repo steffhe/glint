@@ -3811,7 +3811,7 @@ with sync_playwright() as pw:
             expect(page.locator("#status")).to_be_visible()
             spotify(page, name, press, gemini)
             # Logging in to Lichess and coming back starts Glint again, so this is after everything that has to go on without a break.
-            person(page, name, press, touch)
+            person(page, name, press, name != "desktop")
             by_voice(page, name, press, gemini)
             by_search(page, name, press, gemini)
             ordering(page, name, press, gemini)
