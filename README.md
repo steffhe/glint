@@ -95,6 +95,10 @@ Tap a piece and then a square, or drag the piece. Glint thinks about its answer,
 
 Tap Glint for a hint, and the star hops between a good move's piece and its square. When the game is over, tap Glint to look back: every tap takes you to your next big mistake, with an arrow for the better move, and at last back to the end. If you won, you also see Glint's worst one. Swipe the board to go one move back or forward, or drag the line under it, which shows who was ahead all through the game. **New game** also shows how many games you have won and lost on each level, and turns the board's sounds on and off. The board is silent while Glint listens to you.
 
+The chances you missed become puzzles. When a game is over, or you leave it for a new one, Glint looks for positions where only one move was good and you played another, and keeps up to three of them. You find them under **New game**, then **Puzzles**, and beside **New game** before your first move. Glint plays the move that gave you the chance, and you find what you missed, sometimes for two or three moves. Tap Glint once to hear which piece to look at, and again to see where it goes. A puzzle you needed help with, by the second hint or a wrong try, comes back later. Your game waits meanwhile.
+
+**Puzzles** also has a place for your username on [Lichess](https://lichess.org) and Chess.com. Glint then asks for your games there, at most once an hour while you look at the board: the last ten the first time, and the new ones after that. It makes puzzles from them in your browser. Both sites give anyone's finished games to whoever asks, so there is no login, and only your username is sent. When you have solved your own, or whenever you choose **From Lichess**, Glint gets one of Lichess's puzzles, as hard as you want. Those are not kept. `sites.js` talks to the two sites.
+
 On every level but the highest, Glint overlooks things as a person would: a piece it could take, or an answer that spoils its plan. The lower the level, the more it misses.
 
 Glint plays by itself on your device, without a chess service or an account, so it also works offline once the page has loaded. The rules and its way of thinking are in `chess.js`, which runs in a worker (`thinker.js`), and the board is in `game.js`. `sound.js` makes the sounds. In a conversation you can ask how the game is going, but moves are made by touch only.
@@ -180,7 +184,7 @@ Some things to know:
 
 ### Your devices
 
-Reminders, notes, to-dos, saved videos, followed channels, the chess game and your chess record are the same on every device where you have entered the passcode for [Talk](#real-conversation) or the Memory page. There is nothing to turn on:
+Reminders, notes, to-dos, saved videos, followed channels, the chess game, your chess puzzles and your chess record are the same on every device where you have entered the passcode for [Talk](#real-conversation) or the Memory page. There is nothing to turn on:
 
 - What you change shows up on the others within about half a minute, or as soon as you open Glint there. A game follows along once Glint has answered your move.
 - The first time, what each device already had is put together, and the same thing is listed only once. There is one game, so one that is under way wins over a finished one, and then the longer one wins.

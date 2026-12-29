@@ -1,9 +1,9 @@
 // Keeps reminders, notes, to-dos, chess and what you save from YouTube the same on all your devices, through the voice server.
 // The views only read and write this browser's storage. This compares that with what the devices last
 // agreed on, sends the difference and brings in what is new. Server/shared.js is the other half.
-const keys = { todo: 'glint-todo', reminder: 'glint-reminders', note: 'glint-notes', chess: 'glint-chess', record: 'glint-chess-record', video: 'glint-youtube', channel: 'glint-youtube-channels' };
+const keys = { todo: 'glint-todo', reminder: 'glint-reminders', note: 'glint-notes', chess: 'glint-chess', record: 'glint-chess-record', puzzle: 'glint-chess-puzzles', video: 'glint-youtube', channel: 'glint-youtube-channels' };
 const othersKey = 'glint-chess-others', baseKey = 'glint-shared', deviceKey = 'glint-device';
-const lists = ['todo', 'reminder', 'note', 'video', 'channel'];
+const lists = ['todo', 'reminder', 'note', 'puzzle', 'video', 'channel'];
 const first = ['todo', 'reminder', 'note', 'chess', 'record'];  // What the devices shared from the beginning.
 const second = 1000, minute = 60 * second;
 
