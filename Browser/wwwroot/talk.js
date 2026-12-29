@@ -324,7 +324,7 @@ export class Talk {
       response = await fetch(this.#server, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: this.#passcode, 
+        body: JSON.stringify({ passcode: this.#passcode,
           handle, careful: Date.now() < carefulUntil, ...backup && { backup }, ...recent.length && { recent },
         }),
       });
