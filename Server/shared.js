@@ -1,4 +1,4 @@
-// Reminders, notes, to-dos, chess, saved videos and followed channels, shared by every device with
+// Reminders, notes, to-dos, chess and its puzzles, saved videos and followed channels, shared by every device with
 // the passcode. Each device keeps a copy of its own, works without this, and sends only what
 // changed. Browser/wwwroot/sync.js is the other half.
 // Notifications live here too, because most of them are about the reminders.
@@ -8,6 +8,7 @@ const most = 500;
 const text = longest => value => typeof value === 'string' && value.trim() && value.length <= longest;
 const time = value => Number.isFinite(value) && Math.abs(value) < 8e15;  // As far as a date goes.
 const maybe = check => value => value === undefined || check(value);
+const step = /^[a-h][1-8][a-h][1-8][nbrq]?$/;  // A chess move.
 const sum = value => Array.isArray(value) && value.length === 3 && value.every(count => Number.isInteger(count) && Math.abs(count) < 1e6);
 
 // What each kind holds. Anything else is refused.
@@ -17,9 +18,14 @@ const kinds = {
   note: { text: text(1000) },
   chess: {
     level: value => [0, 1, 2, 3, 4, 5].includes(value), skill: maybe(value => Number.isFinite(value) && value >= 0 && value <= 4), side: value => value === 1 || value === -1,
-    played: value => Array.isArray(value) && value.length <= 2000 && value.every(move => /^[a-h][1-8][a-h][1-8][nbrq]?$/.test(move))
+    played: value => Array.isArray(value) && value.length <= 2000 && value.every(move => step.test(move))
   },
   record: Object.fromEntries([0, 1, 2, 3, 4, 5].map(level => [level, maybe(sum)])),
+  puzzle: {
+    fen: value => /^[1-8pnbrqkPNBRQK/]{15,71} [wb] [KQkq-]{1,4} [a-h1-8-]{1,2} \d{1,3} \d{1,4}$/.test(value), missed: value => step.test(value),
+    line: value => Array.isArray(value) && value.length > 1 && value.length < 7 && value.length % 2 === 0 && value.every(move => step.test(move)),
+    at: time, tried: maybe(time), solved: maybe(time)
+  },
   video: {
     video: maybe(value => /^[\w-]{11}$/.test(value)), list: maybe(value => /^[\w-]{12,64}$/.test(value)),
     start: maybe(value => Number.isInteger(value) && value > 0 && value < 1e6), name: maybe(text(100))

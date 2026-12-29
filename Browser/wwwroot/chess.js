@@ -84,6 +84,14 @@ export class Chess {
     this.past = [];
   }
 
+  // The position as text, which a new game can begin from.
+  get fen() {
+    const rows = Array.from({ length: 8 }, (_, row) => [...this.board.subarray(16 * row, 16 * row + 8)]
+      .map(piece => piece ? piece > 0 ? letters[piece].toUpperCase() : letters[-piece] : 1).join('').replace(/1+/g, gap => gap.length));
+    const rights = [...'KQkq'].filter((_, bit) => this.rights >> bit & 1).join('');
+    return `${rows.join('/')} ${this.turn > 0 ? 'w' : 'b'} ${rights || '-'} ${this.passing ? nameOf(this.passing) : '-'} ${this.quiet} 1`;
+  }
+
   mix(key) {
     this.low ^= keys[2 * key];
     this.high ^= keys[2 * key + 1];
@@ -438,7 +446,7 @@ const mind = new Search();
 
 // Picks a move, on one of the levels or with limits of its own. The score is how good Glint thinks its own position is after it.
 export function choose(game, level, random = Math.random, played = null) {
-  const { depth, sight = 1, whim = 0, time = 4000 } = levels[level] ?? level, { moves } = game;
+  const { depth, sight = 1, whim = 0, time = 4000, without } = levels[level] ?? level, moves = game.moves.filter(m => m !== without);
   if (played) {
     const line = played.join(' '), next = openings.filter(each => each.startsWith(line) && each.length > line.length)
       .map(each => each.slice(line.length).trim().split(' ')[0]);
@@ -550,6 +558,57 @@ export function review(played, you, loser, time = 6000) {
     scores: views.map(({ score }, index) => Math.max(-most, Math.min(most, score)) * (index % 2 ? -1 : 1)),
     mistakes: mistakes.map(({ index, side }) => ({ index, side, better: text(views[index].move) }))
   };
+}
+
+// Finds the best chances you missed in a game, as puzzles. Each begins before Glint's move that gave you the chance. Then
+// come that move, yours, and so on for as long as only one move will do.
+export function puzzles(played, you, time = 6000) {
+  const game = new Chess(), chances = [], found = [];
+  // Beyond this a game is decided anyway, but a checkmate you can see coming is still worth finding.
+  const value = score => score > won - 10 ? 1300 : Math.max(-900, Math.min(900, score));
+  const go = index => game.play(game.moves.find(m => text(m) === played[index]));
+  const views = [];
+  for (let index = 0; index <= played.length; index++) {
+    views.push(game.moves.length ? choose(game, { depth: 4, time: Math.min(90, time / (played.length + 1)) }) : { score: game.check ? -won : 0 });
+    if (index < played.length) go(index);
+  }
+  for (let index = you > 0 ? 2 : 1; index < played.length; index += 2) {
+    const best = value(views[index].score), cost = best + value(views[index + 1].score);
+    if (best > 0 && cost > 130) chances.push({ index, cost });
+  }
+  chances.sort((a, b) => b.cost - a.cost);
+  // The move to find, if every other one is clearly worse.
+  const only = () => {
+    const { moves } = game;
+    if (moves.length < 2) return null;
+    const best = choose(game, { depth: 6, time: 500 });
+    if (value(best.score) < 50) return null;
+    return value(best.score) - value(choose(game, { depth: 6, time: 500, without: best.move }).score) >= 150 ? best.move : null;
+  };
+  for (const { index } of chances.slice(0, 7)) {
+    if (found.length === 3) break;
+    while (game.past.length) game.back();
+    for (let i = 0; i < index - 1; i++) go(i);
+    const { fen } = game, line = [played[index - 1]];
+    go(index - 1);
+    const id = `p${(game.low >>> 0).toString(36)}-${(game.high >>> 0).toString(36)}`, last = game.moves.length && squareOf(line[0].slice(2)), took = game.past.at(-6);
+    for (let step = 0; step < 3; step++) {
+      const move = only();
+      // Taking back what was just taken is no puzzle, and neither is what you did find.
+      if (!move || !step && (text(move) === played[index] || took && to(move) === last)) break;
+      line.push(text(move));
+      game.play(move);
+      if (game.over) break;
+      const answer = choose(game, { depth: 5, time: 300 }).move;
+      line.push(text(answer));
+      game.play(answer);
+    }
+    // Every puzzle ends with your move.
+    if (line.length % 2) line.pop();
+    // The same chance can last for some moves.
+    if (line.length && !found.some(each => Math.abs(each.index - index) < 6 && each.line[1] === line[1])) found.push({ index, id, fen, line, missed: played[index] });
+  }
+  return found.map(({ index, ...puzzle }) => puzzle);
 }
 
 // Whether one saved game is more worth keeping than another: one that is under way, and then the longer one.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Chess, between, choose, judge, levels, review, stride, text, won } from './wwwroot/chess.js';
+import { Chess, between, choose, judge, levels, puzzles, review, stride, text, won } from './wwwroot/chess.js';
 
 const play = (game, ...moves) => {
   for (const each of moves) assert.ok(game.play(game.moves.find(m => text(m) === each)), each);
@@ -109,4 +109,27 @@ test('looks back at the mistakes in a game', () => {
   // After a victory, also at what Glint did wrong.
   assert.deepEqual(review(['f2f3', 'e7e5', 'g2g4', 'd8h4'], -1, 1).mistakes.map(({ index, side }) => [index, side]), [[2, 1]]);
   assert.deepEqual(review(['g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6', 'f3g1', 'f6g8'], 1, 0).mistakes, []);
+});
+
+test('writes a position the way it reads it', () => {
+  const start = new Chess(), game = play(new Chess(), 'e2e4', 'a7a6', 'e4e5', 'd7d5', 'e1e2');
+  assert.equal(start.fen, 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+  assert.equal(play(new Chess(), 'e2e4', 'a7a6', 'e4e5', 'd7d5').fen, 'rnbqkbnr/1pp1pppp/p7/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 1');
+  const read = new Chess(game.fen);
+  assert.deepEqual([read.low, read.high, read.fen], [game.low, game.high, game.fen]);
+});
+
+test('makes puzzles of the chances you missed', () => {
+  // The queen walks into the knight, who doesn't see her.
+  const played = ['e2e4', 'e7e5', 'g1f3', 'd8g5', 'b1c3', 'g5d8', 'a2a3', 'a7a6'], [puzzle, ...rest] = puzzles(played, 1);
+  assert.deepEqual(rest, []);
+  assert.deepEqual([puzzle.line.slice(0, 2), puzzle.missed], [['d8g5', 'f3g5'], 'b1c3']);
+  assert.equal(puzzle.line.length % 2, 0);
+  const game = play(new Chess(puzzle.fen), ...puzzle.line);
+  assert.equal(game.turn, -1);
+  // It is the same puzzle every time, so two devices don't keep it twice.
+  assert.equal(puzzles(played, 1)[0].id, puzzle.id);
+  // Nothing was missed when you took her, and Glint's chances are not yours.
+  assert.deepEqual(puzzles(['e2e4', 'e7e5', 'g1f3', 'd8g5', 'f3g5', 'a7a6'], 1), []);
+  assert.deepEqual(puzzles(played, -1), []);
 });

@@ -144,6 +144,7 @@
             <div class="side">
               <div role="status"><p></p><small></small></div>
               <button class="undo" aria-label="Take back your move" title="Take back your move"><svg viewBox="0 0 24 24"><path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/></svg></button>
+              <button class="train" aria-label="Puzzles from your games" title="Puzzles from your games" hidden><svg viewBox="0 0 24 24"><path d="M4 8h4.5a2.5 2.5 0 1 1 5 0H18v4.5a2.5 2.5 0 1 1 0 5V21H4Z"/></svg></button>
               <button class="new">New game</button>
               <div class="past">
                 <div></div>
@@ -484,6 +485,8 @@
       <p class="record" role="status"></p>
       <label>You play <select name="side"><option value="1">White, and begin</option><option value="-1">Black</option></select></label>
       <label class="switch"><input type="checkbox" name="sound"> Sounds from the board</label>
+      <button type="submit" value="puzzles" class="train"></button>
+      <p class="none">Finish a game, and the chances you missed become puzzles here.</p>
       <div class="actions">
         <button type="submit" value="start" class="primary">Start</button>
         <button type="submit" value="cancel">Cancel</button>

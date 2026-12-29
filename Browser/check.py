@@ -1390,6 +1390,65 @@ def chess(page, name, press, touch):
     assert page.evaluate(skill) == .75
     press("#chess .undo")
     assert page.evaluate(skill) == .5
+    # In this game you missed a queen. You give it up, and Glint makes a puzzle of it.
+    seed("e2e4 e7e5 g1f3 d8g5 b1c3 g5d8 a2a3 a7a6 b2b3 b7b6 h2h3 h7h6 c1b2 c8b7 f1e2 f8e7 e1g1 g8f6 d2d3 d7d6 d1d2 b8d7", 1)
+    train, puzzles = page.locator("#chess .train"), "JSON.parse(localStorage['glint-chess-puzzles'] ?? '[]')"
+    expect(train).to_be_hidden()
+    press("#chess .new")
+    expect(page.locator("#new-game .none")).to_be_visible()
+    expect(page.locator("#new-game .train")).to_be_hidden()
+    page.locator("#new-game [name=side]").select_option("1")
+    press("#new-game [value=start]")
+    expect(train).to_be_visible(timeout=30000)
+    expect(page.locator("#chess .undo")).to_be_hidden()
+    assert page.evaluate(puzzles + ".map(({ line }) => line.slice(0, 2).join())") == ["d8g5,f3g5"]
+    # A wrong move goes back.
+    press("#chess .train")
+    expect(line).to_have_text("Find the best move")
+    expect(more).to_have_text(re.compile("^You missed this on "))
+    expect(square("g5")).to_have_attribute("aria-label", "g5, black queen")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-chess-puzzle.png")
+    tap("b1")
+    tap("c3")
+    expect(line).to_have_text("You played that back then")
+    expect(line).to_have_text("Try another move")
+    expect(square("b1")).to_have_attribute("aria-label", "b1, white knight")
+    # The first hint is the piece, and the second is its square.
+    press("#chess .seat")
+    expect(line).to_have_text("Look at your knight")
+    expect(page.locator(f"{squares} .advised")).to_have_count(0)
+    press("#chess .seat")
+    expect(line).to_have_text("Try knight to g5")
+    expect(page.locator(f"{squares} .advised.target")).to_have_count(1)
+    def solve():
+        """Finds every move of the puzzle."""
+        for move in page.evaluate(puzzles + "[0].line.filter((_, i) => i % 2)"):
+            expect(page.locator(f"{squares} .mine[aria-label^={move[:2]}]")).to_have_count(1)
+            if not page.locator(f"{squares} .chosen[aria-label^={move[:2]}]").count():
+                tap(move[:2])
+            tap(move[2:4])
+    solve()
+    expect(more).to_have_text("I’ll ask you again later.")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-chess-solved.png")
+    assert page.evaluate(puzzles + "[0].solved") is None
+    press("#chess .new")
+    expect(line).to_have_text("Your turn")
+    # The next time you find it by yourself, and then it is done.
+    press("#chess .new")
+    expect(page.locator("#new-game .train")).to_have_text("Puzzles from your games · 1")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-chess-puzzles.png")
+    press("#new-game [value=puzzles]")
+    expect(line).to_have_text("Find the best move")
+    solve()
+    expect(more).to_have_text("That was the last one for now")
+    assert page.evaluate(puzzles + "[0].solved > 0")
+    press("#chess .seat")
+    expect(train).to_be_hidden()
+    expect(page.locator("#chess .undo")).to_be_disabled()
+    assert page.evaluate("JSON.parse(localStorage['glint-chess']).played.length") == 0
 
 
 def capshots(page, name, press, touch):
