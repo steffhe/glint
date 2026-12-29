@@ -860,7 +860,7 @@ export class BattleView extends Painter {
       pen.rotate(-along);
     }
     this.body(look.flash < .07 ? { ...side, main: colors.white, cap: colors.white, dark: colors.hull } : side, {
-      look: look.look, move: Math.max(-1, Math.min(1, way.x / 6)), blink: !still && (time + 1.7 * id) % 3.1 < .12, eyes: gone ? 'tiny' : drone.health <= 1 ? 'wide' : '', flicker: still ? 0 : Math.sin(time * 40 + id), cap: !gone || look.capped
+      look: look.look, move: Math.max(-1, Math.min(1, way.x / 7.5)), blink: !still && (time + 1.7 * id) % 3.1 < .12, eyes: gone ? 'tiny' : drone.health <= 1 ? 'wide' : '', flicker: still ? 0 : Math.sin(time * 40 + id), cap: !gone || look.capped
     });
     pen.restore();
     if (gone) return;
