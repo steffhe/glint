@@ -1912,6 +1912,12 @@ def outbreak(page, name, press, touch):
     expect(field).to_be_hidden()
 
 
+def watch_spill(page):
+    """Measures in every frame how far the page reaches outside the window. It ends when the page is left."""
+    page.evaluate("""() => { window.spill = 0; const root = document.documentElement; (function look() {
+        spill = Math.max(spill, root.scrollWidth - innerWidth, root.scrollHeight - innerHeight); requestAnimationFrame(look); })(); }""")
+
+
 def widgets(page, name, press, gemini):
     touch = name != "desktop"
     dots = page.locator("#pages button")
@@ -2178,9 +2184,10 @@ def widgets(page, name, press, gemini):
     page.screenshot(path=f"screens/{name}-youtube-search.png")
     # Only the results scroll, and the wobble never brings up the page's scrollbars.
     still = find.bounding_box()
-    page.evaluate("""() => { window.moved = 0; window.spill = 0; const root = document.documentElement; (function look() {
+    page.evaluate("""() => { window.moved = 0; (function look() {
         moved = Math.max(moved, Math.abs(document.querySelector('.find').getBoundingClientRect().top - (window.top0 ??= document.querySelector('.find').getBoundingClientRect().top)));
-        spill = Math.max(spill, root.scrollWidth - innerWidth, root.scrollHeight - innerHeight); requestAnimationFrame(look); })(); }""")
+        requestAnimationFrame(look); })(); }""")
+    watch_spill(page)
     swipe(page, -1, touch, vertical=True)
     level(page, 1, "youtube")
     assert find.bounding_box() == still and page.evaluate("moved") == 0
@@ -2306,7 +2313,10 @@ def widgets(page, name, press, gemini):
     swipe(page, -1, touch)
     at(9)
     chess(page, name, press, touch)
+    # Logging in to Lichess leaves the page, so what was measured until now is read first.
+    assert page.evaluate("spill") <= 0, page.evaluate("spill")
     person(page, name, press, touch)
+    watch_spill(page)
 
     swipe(page, -1, touch)
     at(10)
