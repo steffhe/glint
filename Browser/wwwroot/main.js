@@ -4,6 +4,7 @@ import { Ear } from './ear.js';
 import { links, lookUp } from './found.js';
 import { openMic, Silence, trouble, troubles } from './mic.js';
 import { Pager } from './pager.js';
+import { Wheel, scrolls } from './wheel.js';
 import { Clock, hour } from './clock.js';
 import { Calendar } from './calendar.js';
 import { Timer } from './timer.js';
@@ -1700,6 +1701,22 @@ function connect() {
     else act('tap');
     lastTap = now;
   };
+  // Scrolling with a mouse or a touchpad swipes up or down. What scrolls by itself still does.
+  const wheel = new Wheel();
+  document.addEventListener('wheel', e => {
+    if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || night || youtube.playing || document.querySelector('dialog[open]')) return;
+    // In a low window, the controls around the stage scroll the page.
+    const root = document.documentElement, around = !e.target.closest('#stage') && root.scrollHeight > root.clientHeight + 1;
+    if (around || e.target.closest('#chat, #found, #sight, #menu') || scrolls(e.target)) return;
+    const inner = inside(pager.page);
+    if (!inner && pager.page !== 0) return;
+    e.preventDefault();
+    touched = performance.now();
+    const way = wheel.feed(e.deltaY, e.timeStamp, e.deltaMode);
+    if (!way || down || pager.drag || inner?.drag) return;
+    if (inner) inner.turn(inner.target + way);
+    else write(!writing(), false);
+  }, { passive: false });
   document.addEventListener('keydown', e => {
     if (document.querySelector('dialog[open]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.matches('[type=search], [type=text]')) return;
