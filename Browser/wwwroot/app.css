@@ -335,13 +335,22 @@ body:not(.still) .squares button:active{scale:none}
 .side{display:flex;flex-wrap:wrap;align-content:center;align-items:center;gap:8px;width:max(var(--board),min(100cqw - 20px,420px));height:68px;flex:none}
 .side>div{flex:1;min-width:0}
 .side>.past{flex:0 0 100%;order:-1;overflow:clip}
-.touring .side{height:120px}
-#chess.touring{--board:min(100cqw - 20px,100cqh - var(--words) - 222px)}
+:is(.touring,.timed) .side{height:120px}
+#chess:is(.touring,.timed){--board:min(100cqw - 20px,100cqh - var(--words) - 222px)}
 .side :is(p,small){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side p{font-size:min(27px,13cqw - 23.4px);line-height:1.15;transform-origin:0 50%}
 .side small{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.2;font-size:15px;font-weight:400;color:#9caec3}
 .side button{flex:none;height:44px;padding:0 16px}
 .side :is(.undo,.train){width:44px;padding:0}
+/* The clocks of a game on Lichess. The one that runs is lit. */
+.side>.clocks{display:none;flex:0 0 100%;order:-1;gap:8px}
+.timed:not(.touring) .side>.clocks{display:flex}
+.clocks span{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;height:44px;padding:0 12px;border-radius:12px;background:#1c2a3c;color:#9caec3}
+.clocks b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:500}
+.clocks time{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.clocks .runs{background:var(--sky);color:#102235}.clocks .low{color:#ff8fb0}.clocks .low.runs{background:#ff8fb0;color:#102235}
+/* Where the screen is low, there is only room for a narrow column. */
+@container (min-aspect-ratio:1/1) and (max-height:340px){.side>.clocks{flex-direction:column;gap:4px}.clocks span{flex:none;height:34px}}
 /* The whole game as a line, for looking back. Your colour rises when you are ahead. */
 .past{display:none;position:relative;height:44px;border-radius:12px;background:#62b4ea}
 .touring .past{display:block}
@@ -363,8 +372,8 @@ body:not(.still) .squares button:active{scale:none}
   .side{justify-self:center;flex-wrap:wrap;align-content:center;width:min(25cqw,320px);height:auto}
   .side>div{flex:0 0 100%}
   .side .modes{margin-bottom:6px}
-  #chess.touring{--board:min(100cqh - var(--words) - 8px,44cqw)}.touring .side{height:auto}
-  .side>.past{order:1;margin-top:8px}
+  #chess:is(.touring,.timed){--board:min(100cqh - var(--words) - 8px,44cqw)}:is(.touring,.timed) .side{height:auto}
+  .side>:is(.past,.clocks){order:1;margin-top:8px}
   .side p{white-space:normal;font-size:clamp(25px,3cqw,42px)}.side small{-webkit-line-clamp:4;margin:4px 0;font-size:clamp(15px,1.4cqw,19px)}
   .side button{font-size:clamp(14px,1.3cqw,17px)}
 }
@@ -687,17 +696,24 @@ dialog::backdrop{background:#060a12b8}
 dialog h2{margin:0 0 8px;font-size:25px;line-height:1.2}dialog p{margin:0 0 16px;font-size:14px;color:#acb7c8}
 dialog label{display:grid;gap:6px;font-size:14px}
 dialog :is(input,select,textarea){font:inherit;padding:11px 12px;border:1px solid #ffffff2e;border-radius:12px;background:#0c121c;color:inherit}
-#new-game .record{margin:8px 0 14px}#new-game .train{width:100%;margin-top:10px}#new-game{padding-bottom:0}#new-game .actions{position:sticky;bottom:0;margin-top:6px;padding:12px 0 22px;background:#141d2b}
+#new-game .record{margin:8px 0 14px}#new-game .also{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}#new-game .also button{padding:0 8px}#new-game{padding-bottom:0}#new-game .actions{position:sticky;bottom:0;margin-top:6px;padding:12px 0 22px;background:#141d2b}
 #puzzles{box-sizing:border-box;width:360px;padding-bottom:0}#puzzles .primary{width:100%}
 #puzzles .more{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#puzzles select{min-width:0;width:100%;font-size:14px}#puzzles .actions button{max-width:none}
 #puzzles h3{margin:20px 0 6px;font-size:14px;font-weight:500;color:var(--sky)}#puzzles p{margin-bottom:10px}#puzzles .found:empty{display:none}
 #puzzles .names{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}#puzzles .names label{margin:0;min-width:0}#puzzles input{box-sizing:border-box;width:100%}
 #puzzles .actions{position:sticky;bottom:0;margin:0;padding:8px 0 22px;background:#141d2b}
+#person{box-sizing:border-box;width:360px;padding-bottom:0}#person .primary{width:100%}
+#person label{margin:12px 0 0}#person .switch{margin:2px 0 8px}#person select{width:100%}#person [value=resume]{margin-bottom:4px}
+#person label span{display:grid;grid-template-columns:1fr auto;gap:8px}#person input:not([type=checkbox]){box-sizing:border-box;min-width:0;width:100%}
+#person .problem{color:var(--gold)}#person .problem:empty{display:none}#person .in>p{display:flex;align-items:center;gap:6px;margin:0;font-size:14px}#person .who{overflow:hidden;text-overflow:ellipsis;color:var(--sky)}
+#person [data-logout]{margin-left:auto;min-height:44px;padding:0 4px;border:0;background:none;color:#9caec3;white-space:nowrap}
+#person .actions{position:sticky;bottom:0;margin:0;padding:14px 0 22px;background:#141d2b}#person .actions button{max-width:none}
+#match-options{box-sizing:border-box;width:320px}#match-options form{display:grid;gap:8px}
 /* On a phone on its side, the choices stand beside each other. */
 @media (max-height:460px) and (min-width:600px){
   #new-game{max-width:560px}
   #new-game form{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;align-items:center}
-  #new-game :is(h2,.train,.actions){grid-column:1/-1}
+  #new-game :is(h2,.also,.actions){grid-column:1/-1}
   #new-game form>label{grid-area:2/1;margin:0}#new-game .record{grid-area:3/1;margin:0}
   #new-game .record+label{grid-area:2/2}#new-game .switch{grid-area:3/2}
   #new-game form select{width:100%;min-width:0}
