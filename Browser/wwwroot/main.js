@@ -1,7 +1,7 @@
 import { Talk } from './talk.js';
 import { Camera } from './camera.js';
 import { Ear } from './ear.js';
-import { results } from './found.js';
+import { links, lookUp } from './found.js';
 import { openMic, Silence, trouble, troubles } from './mic.js';
 import { Pager } from './pager.js';
 import { Clock, hour } from './clock.js';
@@ -165,7 +165,7 @@ function talkOff(ended, reason) {
   if (talk !== ended) return;
   talk = null;
   wanted = false;
-  clearFound();
+  unlink();
   see(false);
   memory.save();
   // What you made Glint forget must not come back with the last conversation.
@@ -197,25 +197,41 @@ function line(who, text, fresh) {
     text = text.trimStart();
     while (words.childElementCount > 60) words.firstElementChild.remove();
   }
-  // What a search found stays below the words.
+  // The links from a search stay below the words.
   last.insertBefore(document.createTextNode(text), last.querySelector('.found'));
   words.scrollTop = words.scrollHeight;
 }
 
-// What a web search found goes with the answer: in the conversation while you write, and above the subtitles while you talk.
-function showFound(found) {
-  memory.searched();
-  const last = words.lastElementChild;
-  if (last?.classList.contains('glint')) {
-    last.querySelector('.found')?.remove();
-    last.append(results(found));
-    words.scrollTop = words.scrollHeight;
-  }
-  $('found').replaceChildren(results(found));
-  document.body.classList.add('searched');
+// The links from a web search go with the answer: below it while you write, and above the subtitles while you talk.
+// Glint may say something before it searches, so they follow the words until you speak again.
+let sources, linked = false;
+async function search(ask) {
+  const during = talk, answer = await lookUp(voiceServer, ask);
+  if (talk !== during || !answer.results?.length) return answer;
+  // A second search adds to the first.
+  sources = linked || !sources ? answer.results : [...sources, ...answer.results];
+  linked = false;
+  return answer;
 }
 
-function clearFound() {
+function link() {
+  const last = words.lastElementChild;
+  if (!linked) {
+    words.querySelector('.found.now')?.classList.remove('now');
+    $('found').replaceChildren(links(sources));
+    document.body.classList.add('searched');
+  }
+  const row = words.querySelector('.found.now') ?? links(sources);
+  row.classList.add('now');
+  if (row.parentElement !== last) last.append(row);
+  words.scrollTop = words.scrollHeight;
+  linked = true;
+}
+
+function unlink() {
+  sources = null;
+  linked = false;
+  words.querySelector('.found.now')?.classList.remove('now');
   document.body.classList.remove('searched');
   $('found').replaceChildren();
 }
@@ -363,6 +379,7 @@ function silence() {
 }
 
 function send(text) {
+  unlink();
   line('you', text, true);
   if (talk) {
     if (!talk.voice) talk.paused ? pause(true) : think();
@@ -404,8 +421,8 @@ function rest() {
 }
 
 function heard(text, fresh) {
-  if (fresh) clearFound();
   line('glint', text, fresh);
+  if (sources) link();
   memory.hear('glint', text);
   if (talk?.voice) return;
   clearTimeout(resting);
@@ -433,6 +450,12 @@ function pause(on, busy) {
   }
 }
 
+function asked(text) {
+  // The words can arrive after Glint has begun to search for the answer.
+  if (linked) unlink();
+  memory.hear('you', text);
+}
+
 function feel(feeling) {
   felt = feeling;
   api.Feel(feeling);
@@ -451,7 +474,7 @@ async function talkOn(passcode, voice = true) {
   if (!handle) memory.begin();
   forgot = false;
   const next = talk = new Talk(voiceServer, passcode, {
-    voice, handle, before: voice && ear.caught ? () => ear.take() : null, onWords: heard, onHeard: text => memory.hear('you', text), onFeeling: feel, onAction: actions, onFound: showFound,
+    voice, handle, before: voice && ear.caught ? () => ear.take() : null, onWords: heard, onHeard: asked, onFeeling: feel, onAction: actions,
     onPause: (...how) => { if (talk === next) pause(...how); }, onEnd: reason => talkOff(next, reason),
     onSlow: () => { if (talk === next && !next.ready) showTalk('wait', asking); },
     onSilent: problem => { if (talk === next && !next.paused) showTalk('on', problem ?? 'There you are! I can hear you now', problem); }
@@ -1544,7 +1567,7 @@ function connect() {
     openAbout(data.about);
   });
   setInterval(checkAlerts, 1000);
-  actions = voice({ go: open, timer, calendar, today, youtube, github, memory, notes, game, capshots, planner,
+  actions = voice({ go: open, search, timer, calendar, today, youtube, github, memory, notes, game, capshots, planner,
     leave: how => {
       if (talk?.voice) talk.finish(how);
       return Boolean(talk?.voice);

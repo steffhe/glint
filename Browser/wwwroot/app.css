@@ -419,8 +419,8 @@ body.talking.subtitled:not(.writing) #visor{transform:translateY(calc(var(--word
 .talking.subtitled:not(.writing) #words{display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;pointer-events:none;height:54px;font-size:20px;line-height:27px;text-align:center;text-wrap:pretty}
 .talking.subtitled:not(.writing) #words p:not(.glint:last-child){display:none}
 .talking.subtitled:not(.writing) #words p{flex:none}
-/* Google wants its search suggestions shown with an answer from the web. While you talk, they get a row above the subtitles. */
-body.talking.searched:not(.writing){--found:56px}
+/* Links to where an answer from the web came from. While you talk, they get a row above the subtitles. */
+body.talking.searched:not(.writing){--found:44px}
 body.talking.searched:not(.writing,.subtitled,.seeing){--words:var(--found)}
 .bare.talking.searched:not(.writing,.subtitled,.seeing){--words:calc(36px + var(--found))}
 body.talking.searched:not(.writing,.subtitled) #visor{transform:translateY(calc(var(--words)/-2)) scale(.9)}
@@ -430,11 +430,9 @@ body.talking.searched:not(.writing,.subtitled) #visor{transform:translateY(calc(
 .talking.subtitled #found{bottom:66px}
 .bare.talking.subtitled #found{bottom:102px}
 .found{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:8px;font-size:14px;white-space:normal}
-.found .google{flex:1 1 100%;min-width:0}
 .found a{color:var(--sky);text-underline-offset:3px;padding:4px 0}
-#found .found{flex-wrap:nowrap;height:52px;margin:0;overflow:auto hidden;overscroll-behavior:contain;scrollbar-width:none;touch-action:pan-x}
-#found .google{flex:none;max-width:100%}
-#found a{flex:none;padding:14px 0}
+#found .found{flex-wrap:nowrap;justify-content:safe center;height:44px;margin:0;overflow:auto hidden;overscroll-behavior:contain;scrollbar-width:none;touch-action:pan-x}
+#found a{flex:none;padding:12px 4px}
 .talking:not(.writing) #words .found{display:none}
 /* A conversation takes most of the stage. The face, or the view Glint opened, moves aside: to the left, or up on a tall screen. */
 #write{display:none}
