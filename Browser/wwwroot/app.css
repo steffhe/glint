@@ -411,13 +411,19 @@ body:not(.still) #capshots .arena:active{scale:none}
 #capshots.battle .play{flex:1;height:48px;font-size:16px}
 #capshots.battle .loud{width:48px;height:48px}
 .battling #capshots.battle .side{visibility:hidden}
+/* A scene on top of the card: who you meet, and afterwards how it went. */
+#capshots .hero{position:static;flex:0 0 calc(100% + 28px);order:-2;width:calc(100% + 28px);height:124px;margin:-14px -14px 2px;border-radius:22px 22px 0 0}
+#capshots .record{color:#ffcc4d}
+body:not(.still) .battle .tally div{animation:pop .45s cubic-bezier(.3,1.6,.5,1) backwards}
+.battle .tally div:nth-child(2){animation-delay:.12s!important}.battle .tally div:nth-child(3){animation-delay:.24s!important}
+@container (max-height:560px){#capshots .hero{display:none}}
 @container (max-height:330px){#capshots.battle .side{padding:8px 12px;gap:6px}#capshots.battle .side p{font-size:24px}#capshots.battle .side small{margin:0;font-size:14px}#capshots .modes button{height:32px}#capshots.battle :is(.play,.loud){height:44px}#capshots .tally div{padding:4px}#capshots .tally dd{font-size:22px}}
 #capshots .arena-options{display:grid;gap:8px}
 #capshots .arena-options>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-#capshots .arena-options button{padding:0 2px;background:#121a27;font-size:14px;color:#b5c4d6;min-height:0;border:1px solid transparent}
+#capshots .arena-options button{padding:0 2px;background:#121a27;font-size:14px;color:#b5c4d6;min-height:0;border:0}
 #capshots .arena-options .locations button{height:auto;flex-direction:column;gap:4px;padding:5px;overflow:hidden}
 .locations canvas{width:100%;height:54px;object-fit:fill;border-radius:7px}
-#capshots .arena-options [aria-pressed=true]{color:#eff8ff;border-color:var(--sky);background:#284760}
+#capshots .arena-options [aria-pressed=true]{color:#102235;background:var(--sky)}
 #capshots .bots button{height:38px}
 @container (max-height:430px){
   #capshots.battle .side{padding:9px;gap:6px}

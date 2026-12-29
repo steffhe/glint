@@ -109,7 +109,7 @@ Glint plays by itself on your device, without a chess service or an account, so 
 
 ### Capshots
 
-There are three games: the **Duel**, the **Arena** and **Outbreak**. Choose one with the buttons on the page.
+There are three games: the **Duel**, the **Arena** and **Outbreak**. Choose one with the buttons on the page. In the Arena and Outbreak, capshots of yours within four seconds of each other count up: a double, a triple and more. The scene on top of the menu shows who you will meet, and afterwards who won.
 
 #### Duel
 

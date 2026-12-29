@@ -10,6 +10,7 @@ const labels = { shotgun: 'Shotgun', machine: 'Machine gun', sniper: 'Sniper', s
 const deck = { shade: '#334057', front: '#56657d', crate: '#c08b4a', lid: '#dba860', board: '#8d6130', bolts: { shotgun: '#c79bff', machine: '#c79bff', sniper: '#c79bff', shield: '#5fe3e0', repair: '#ff7c98' } };
 const rim = .8, size = 6.2, freeze = .06, quake = .25, encore = 2.2;
 const lead = .6, slow = .3, linger = .3, finale = .3;  // Seconds for each number at the start, and how slow a capshot of yours is, for how long, and the last cap.
+const ribbon = 1.35, chain = 4;  // Seconds that a ribbon crosses the map, and in which another capshot counts as one in a row.
 const wide = 48;  // How far a thumb goes on a stick, in pixels.
 // What a power-up looks like, about one wide.
 const marks = {
@@ -113,7 +114,8 @@ export class BattleView extends Painter {
     for (const drone of this.battle.drones) drone.safe = protection;
     this.looks = this.battle.drones.map(() => ({ squash: 0, born: -9, fell: -9, look: 1, recoil: 9, flash: 9, lean: 0 }));
     this.jolts = new WeakMap();
-    Object.assign(this, { drawn: false, comment: null, callout: null, drops: [], rings: [], notes: [], flights: [], ghosts: [], alarms: [], extra: 0, hold: 0, shake: 9, slowed: 0, landed: 9, clean: false, row: 0, count: 0, zoom: 0, last: null });
+    this.dusty = new WeakSet();
+    Object.assign(this, { drawn: false, comment: null, callout: null, banner: null, chained: 0, chainedAt: -9, called: false, drops: [], rings: [], bursts: [], beams: [], rain: [], notes: [], flights: [], ghosts: [], alarms: [], extra: 0, hold: 0, shake: 9, slowed: 0, landed: 9, clean: false, row: 0, count: 0, zoom: 0, last: null });
   }
 
   begin() {
@@ -335,10 +337,10 @@ export class BattleView extends Painter {
               age: 0, life: .35 + .22 * Math.random(), size: .13, color: i % 2 ? side.main : side.cap, confetti: true });
           }
           this.stars(drone, by.id === 0 ? 26 : yours ? 14 : 8);
-          this.rings.push({ at: { x: drone.x, y: drone.y }, color: colors.gold, age: 0, wide: 1.6 });
+          this.boom(drone, by.id === 0 ? 4.2 : 3);
         }
         // The stamp is where the cap comes off.
-        if (by.id === 0) this.note(snatched ? 'SNATCHED!' : 'CAPSHOT!', drone, colors.gold, 2.2, 1);
+        if (by.id === 0) this.note(this.praise(snatched), drone, colors.gold, 2.2, 1);
       }
       if (!drone.id) this.announce(names[by.id] + (snatched ? ' snatched it!' : ' got you'), sides[by.id].main, 3);
       if (yours) {
@@ -352,15 +354,17 @@ export class BattleView extends Painter {
         }
         this.shake = 0;
         navigator.vibrate?.(drone.id ? 45 : [70, 50, 70]);
-        sound(cap || snatched ? drone.id ? 'capshot' : 'capLost' : 'crash');
+        sound(cap || snatched ? drone.id ? 'capshot' : 'capLost' : 'crash', by.id ? 1 : this.chained);
       } else sound('crash');
       if (snatched) {
         if (!by.id) sound('grab', this.row++);
+        this.pressure(by);
         this.onState();
       }
       if (drone.id === 1) this.onFeel('shocked');
     } else if (kind === 'return') {
       look.born = this.time;
+      this.beams.push({ x: drone.x, y: drone.y, color: this.side(drone).main, age: 0, size: 1 });
       if (yours) sound('turn');
     } else if (kind === 'deny') {
       this.splash(cap, sides[drone.id].main, 6, 1, true);
@@ -383,6 +387,7 @@ export class BattleView extends Painter {
       else if (stolen && drone.id === 1) this.react('Too slow!', 'pleased');
       else if (stolen && cap.shooter === 0) this.react('Sneaky ' + names[drone.id] + '!', 'draw');
       else if (drone.id === 1) this.onFeel('pleased');
+      this.pressure(drone);
       this.onState();
     } else if (kind === 'appear') sound('appear');
     else if (kind === 'power') {
@@ -407,9 +412,9 @@ export class BattleView extends Painter {
     this.remains = encore;
     this.last = { x: this.battle.drones[winner].x, y: this.battle.drones[winner].y };
     // Only the winner from here on.
-    Object.assign(this, { notes: [], rings: [], drops: [], alarms: [] });
+    Object.assign(this, { notes: [], rings: [], drops: [], alarms: [], bursts: [] });
     this.stars(this.last, 44, 2);
-    this.note(won ? 'You won!' : `${names[winner]} won!`, this.last, sides[winner].main, 1.8, 9, .5);
+    this.end(won ? 'You won!' : `${names[winner]} won!`, sides[winner].main, won);
     if (won) navigator.vibrate?.([60, 70, 160]);
     this.callout = null;
     if (close) this.react(won ? 'By one cap!' : 'So close!', won ? 'shocked' : 'worried');
@@ -428,6 +433,9 @@ export class BattleView extends Painter {
       over: [winner === 0 ? 'You won!' : `${names[winner]} won`, `${clock(secondsPlayed(time))}${this.record ? ', your fastest win' : ''} · ${record}`]
     }[state];
   }
+
+  // What the scene above the results shows.
+  get ending() { return { winner: this.battle.winner, scores: this.battle.drones.map(({ score }) => score) }; }
 
   // Your match in numbers, once it is over.
   get results() {
@@ -462,6 +470,36 @@ export class BattleView extends Painter {
       const angle = turn * (i + Math.random()) / amount, speed = 4 + 15 * Math.random() ** 1.5;
       this.drops.push({ x: at.x + Math.cos(angle) * away, y: at.y - .4 + Math.sin(angle) * away, dx: Math.cos(angle) * speed, dy: Math.sin(angle) * speed, size: .12 + .24 * Math.random() ** 2, age: 0, life: .5 + .7 * Math.random(), color: i % 4 ? colors.gold : colors.white, star: true });
     }
+  }
+
+  // The words for a capshot of yours. More of them soon after each other count up, as in the big game.
+  praise(snatched) {
+    this.chained = this.time - this.chainedAt < chain ? this.chained + 1 : 1;
+    this.chainedAt = this.time;
+    return this.chained > 2 ? this.chained > 3 ? `${this.chained} CAPSHOTS!` : 'TRIPLE CAPSHOT!' : this.chained > 1 ? 'DOUBLE CAPSHOT!' : snatched ? 'SNATCHED!' : 'CAPSHOT!';
+  }
+
+  boom(at, large) { if (!this.still) this.bursts.push({ x: at.x, y: at.y, large, spin: Math.random() * turn, age: 0, life: .42 }); }
+
+  // The first time that someone needs only one more.
+  pressure({ id, score }) {
+    if (score !== goal - 1 || this.called) return;
+    this.called = true;
+    this.cross('Match point', id ? `${names[id]} needs 1 more cap` : 'You need 1 more cap', sides[id].main);
+  }
+
+  // A ribbon across the map, on the half where you aren't. You can see through it, since the match goes on.
+  cross(text, more, color, life = ribbon) {
+    this.banner = { text, more, color, life, age: 0, low: this.upper(this.battle.drones[0]) };
+    this.onSound('ribbon');
+  }
+
+  upper(at) { return this.flip(at).y < .5 * this.flip({ x: field.width, y: field.height }).y; }
+
+  // It stays until the results come. If you made it, caps rain down.
+  end(text, color, won) {
+    this.banner = { text, more: '', color, life: 9, age: 0, low: this.upper(this.last), solid: true };
+    this.rain = won && !this.still ? Array.from({ length: 46 }, (_, i) => ({ x: Math.random(), y: -.1 - .9 * Math.random(), fall: .45 + .35 * Math.random(), spin: 3 + 5 * Math.random(), size: 12 + 14 * Math.random(), side: sides[i % 4], age: 0, life: 9, cap: i % 3 === 0 })) : [];
   }
 
   // The edge of the map lights up on the side where it came from.
@@ -528,6 +566,7 @@ export class BattleView extends Painter {
     } else if (this.state === 'encore' && (this.remains -= dt) <= 0) {
       const { winner } = this.battle;
       this.notes = [];
+      this.banner = null;
       this.go('over');
       this.onSound(winner ? 'lost' : 'won');
       this.onLook(null);
@@ -555,11 +594,41 @@ export class BattleView extends Painter {
         else drop.dy += 23 * world;
       }
     }
-    for (const list of ['drops', 'rings', 'notes', 'flights', 'ghosts', 'alarms']) {
-      for (const each of this[list]) each.age += list === 'flights' ? dt : world;
+    this.trails(world);
+    if (this.banner && (this.banner.age += dt) > this.banner.life) this.banner = null;
+    for (const list of ['drops', 'rings', 'notes', 'flights', 'ghosts', 'alarms', 'bursts', 'beams', 'rain']) {
+      for (const each of this[list]) each.age += list === 'flights' || list === 'rain' ? dt : world;
       this[list] = this[list].filter(({ age, life = .5 }) => age < life);
     }
     this.draw();
+  }
+
+  // Caps in the air leave stars behind and land in a puff of dust, and whoever has little health left smokes.
+  trails(world) {
+    if (this.still || !world || this.state !== 'playing') return;
+    for (const cap of this.battle.caps) {
+      const up = cap.age / landing;
+      if (up < 1 && Math.random() < 30 * world) this.drops.push({ ...this.lift(cap, 3.4 * Math.sin(Math.PI * up ** .7)), dx: 0, dy: 0, size: .13 + .1 * Math.random(), age: 0, life: .45, color: colors.gold, star: true });
+      else if (up >= 1 && !this.dusty.has(cap)) {
+        this.dusty.add(cap);
+        for (let i = 0; i < 9; i++) this.puff(cap.x + .4 * Math.cos(i * .7), cap.y + .4 * Math.sin(i * .7), 3 * Math.cos(i * .7), 3 * Math.sin(i * .7), .22, colors.hull, .4);
+      }
+    }
+    for (const drone of this.battle.drones) if (!drone.gone && drone.health < (drone.whole ? drone.whole / 3 : 1.01) && Math.random() < 9 * world) {
+      const { x, y } = this.lift(drone, 1);
+      this.puff(x + Math.random() * .6 - .3, y, 0, 0, .3, colors.gap, .7, 2);
+    }
+  }
+
+  puff(x, y, dx, dy, size, color, life, rise = 0) {
+    const up = this.flip({ x: 0, y: -rise });
+    this.drops.push({ x, y, dx: dx + up.x, dy: dy + up.y, size, age: 0, life, color, puff: true });
+  }
+
+  // A place on the map that looks this much higher up in the picture.
+  lift(at, high) {
+    const { x, y } = this.flip(at);
+    return this.flip({ x, y: y - high });
   }
 
   // Three, two, one. Nobody moves yet, so that you can find your drone.
@@ -610,7 +679,9 @@ export class BattleView extends Painter {
     }
     // A little between two steps, so that everything glides on fast screens too.
     const part = this.state === 'playing' ? this.extra / step : 1, between = each => this.flip({ x: each.before.x + (each.x - each.before.x) * part, y: each.before.y + (each.y - each.before.y) * part });
+    for (const each of this.beams) this.arrival(each);
     for (const cap of battle.caps) this.floorCap(cap);
+    for (const each of this.bursts) this.blast(each);
     const order = battle.drones.map(drone => ({ drone, at: between(drone) })).sort((a, b) => a.at.y - b.at.y);
     const you = this.battle.drones[0];
     this.back = Boolean(!you.gone && !you.cool && this.battle.back(you));
@@ -620,14 +691,14 @@ export class BattleView extends Painter {
     for (const { drone, at } of order) this.drone(drone, at);
     for (const { at, color, age, wide: far } of this.rings) {
       const { x, y } = this.flip(at), grown = age / .5;
-      pen.lineWidth = .22 * (1 - grown);
-      pen.strokeStyle = color;
-      this.circle(x, y, .7 + far * (1 - (1 - grown) ** 3), true);
+      // A wave in the floor that fades, without a line around it.
+      this.tint(x, y, .7 + far * (1 - (1 - grown) ** 3), color, .5 * (1 - grown) ** 1.5);
     }
     for (const drop of this.drops) {
       const { x, y } = this.flip(drop), small = drop.size * (1 - (drop.age / drop.life) ** 2);
       pen.fillStyle = drop.color;
       if (drop.star) this.sparkle(x, y, 2.2 * small, drop.age * 4);
+      else if (drop.puff) this.tint(x, y, drop.size * (1 + 1.4 * drop.age / drop.life), drop.color, .5 * (1 - drop.age / drop.life));
       else if (drop.confetti) {
         pen.save();
         pen.translate(x, y);
@@ -636,15 +707,96 @@ export class BattleView extends Painter {
         pen.restore();
       } else this.circle(x, y, small);
     }
+    if (this.state === 'encore' && !still) this.spot();
     this.sight(order.find(({ drone }) => !drone.id));
     for (const each of this.notes) this.say(each);
     pen.restore();
     if (close > 1) Object.assign(this, home, { drawn: false });
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
+    if (this.banner) this.sash(this.banner);
+    for (const each of this.rain) this.pour(each);
     this.scores();
     if (this.playing) this.messages();
     for (const each of this.flights) this.flight(each);
     if (this.touch && this.state === 'playing') for (const side of ['move', 'aim']) this.stick(side);
+  }
+
+  // Behind whoever lost its cap: gold with white inside, there at once and gone soon.
+  blast({ x: a, y: b, large, spin, age, life }) {
+    const { pen } = this, { x, y } = this.flip({ x: a, y: b }), part = age / life, size = large * (part < .2 ? .6 + 2 * part : 1 - ((part - .2) / .8) ** 2);
+    pen.fillStyle = colors.gold;
+    this.burst(x, y - .4, size, 12, spin);
+    pen.fillStyle = colors.white;
+    this.burst(x, y - .4, size * .62 * (1 - part), 10, spin + .3);
+  }
+
+  // Whoever comes in does so in a column of light.
+  arrival({ x: a, y: b, color, age, size }) {
+    const { pen } = this, { x, y } = this.flip({ x: a, y: b }), part = age / .5, wide = 1.1 * size * (1 - part) ** 2;
+    if (this.still) return;
+    pen.globalAlpha = .55;
+    this.box(x - wide, y - 7 * size, 2 * wide, 7.6 * size, wide * .5, color);
+    this.box(x - wide * .5, y - 7 * size, wide, 7.6 * size, wide * .4, colors.white);
+    pen.globalAlpha = 1;
+  }
+
+  // At the end the light is on the winner.
+  spot() {
+    const { pen } = this, { x, y } = this.flip(this.last), end = this.flip({ x: field.width, y: field.height });
+    pen.globalAlpha = .55 * this.zoom;
+    pen.fillStyle = colors.screen;
+    pen.beginPath();
+    pen.rect(-rim, -rim, end.x + 2 * rim, end.y + 2 * rim);
+    pen.arc(x, y - .4, 3.4 + 5 * (1 - this.zoom), 0, turn, true);
+    pen.fill();
+    pen.globalAlpha = 1;
+  }
+
+  // Big words on a slanted ribbon. It comes in from the left and leaves to the right.
+  sash({ text, more, color, life, age, low, solid }) {
+    const { pen, scale, still } = this, end = this.flip({ x: field.width, y: field.height }), wide = (end.x + .84) * scale, high = Math.min(3.4 * scale, wide * .17) * (solid ? 1 : .8), left = this.left - .42 * scale;
+    const come = still ? 1 : 1 - (1 - Math.min(1, age / .28)) ** 3, go = still ? 0 : Math.max(0, (age - life + .25) / .25) ** 2, y = this.top + end.y * scale * (solid ? low ? .84 : .16 : low ? .75 : .25) - high / 2;
+    pen.save();
+    pen.beginPath();
+    pen.roundRect(left, this.top - .42 * scale, wide, (end.y + .84) * scale, 1.35 * scale);
+    pen.clip();
+    const lean = high * .35, from = left - lean + (wide + 2 * lean) * go, to = left - lean + (wide + 2 * lean) * come;
+    for (const [grow, paint] of [[high * .14, color], [0, colors.screen]]) {
+      pen.fillStyle = paint;
+      pen.globalAlpha = solid ? 1 : .55;
+      pen.beginPath();
+      pen.moveTo(from + lean, y - grow);
+      pen.lineTo(to + lean, y - grow);
+      pen.lineTo(to - lean, y + high + grow);
+      pen.lineTo(from - lean, y + high + grow);
+      pen.fill();
+    }
+    pen.globalAlpha = 1;
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    // The words come a little later, and drift slowly while they stay.
+    const middle = left + wide / 2 + (still ? 0 : -wide * .5 * (1 - Math.min(1, age / .4)) ** 3 + wide * .02 * Math.min(age, 2) + wide * go);
+    pen.fillStyle = color;
+    pen.font = `700 ${high * (more ? .56 : .76)}px "Barlow Condensed", Barlow, sans-serif`;
+    pen.fillText(text, middle, y + high * (more ? .36 : .53), wide * .9);
+    if (more) {
+      pen.fillStyle = colors.text;
+      pen.font = `600 ${high * .23}px Barlow, sans-serif`;
+      pen.fillText(more, middle, y + high * .78, wide * .9);
+    }
+    pen.restore();
+  }
+
+  // Caps and confetti over the whole window.
+  pour({ x, y, fall, spin, size, side, age, cap }) {
+    const { pen, width, height } = this, down = (y + fall * age) * height, across = x * width + 14 * Math.sin(age * spin * .6);
+    if (down < -size || down > height + size) return;
+    if (cap) return this.cap(across, down, size * 1.3, side, -1, age * spin * .5);
+    pen.save();
+    pen.translate(across, down);
+    pen.rotate(age * spin);
+    this.box(-size * .3, -size * .16 * Math.cos(age * spin), size * .6, size * .32 * Math.cos(age * spin) || .1, 0, side.main);
+    pen.restore();
   }
 
   // Nothing outside the deck's place, for when it comes closer.
@@ -858,8 +1010,11 @@ export class BattleView extends Painter {
       pen.scale(size * 1.25 * grown, size * 1.25 * grown * (toward.x < 0 ? -1 : 1));
       this.gun(drone.load ? 1 - drone.load / loading : drone.ammo / forms[drone.form].shots, drone.form);
       if (look.recoil < .06) {
+        const far = { shotgun: .15, sniper: .29, machine: .19 }[drone.form] ?? .13;
+        pen.fillStyle = side.main;
+        this.burst(far, 0, .085, 7, id + look.recoil * 20);
         pen.fillStyle = colors.white;
-        this.sparkle(.13, 0, .06);
+        this.burst(far, 0, .05, 6, id);
       }
       pen.restore();
     };

@@ -1,5 +1,6 @@
 import { Arena, goal, spot } from './arena.js';
 import { BattleView } from './battle-view.js';
+import { Hero } from './hero.js';
 import { OutbreakView } from './outbreak-view.js';
 import { Painter, colors, pick, sides } from './paint.js';
 
@@ -22,6 +23,8 @@ export class Capshots extends Painter {
   state = 'ready';  // ready, playing, paused, encore or over
   drops = [];
   caps = [];  // Those that are flying.
+  bursts = [];
+  rain = [];  // Confetti for a round you won.
   stamp = 9;  // Seconds since the last capshot.
   rings = [];
   shots = [];  // The streaks of those just fired.
@@ -35,7 +38,7 @@ export class Capshots extends Painter {
     super();
     Object.assign(this, { root, shown, onFeel, onLook, onSound, onWin, onHint });
     const find = name => root.querySelector(name);
-    Object.assign(this, { seat: find('.seat'), button: find('.arena'), canvas: find('canvas'), line: find('p'), more: find('small'), loud: find('.loud'), start: find('.play'), results: find('.tally'), modes: [...root.querySelectorAll('.modes button')] });
+    Object.assign(this, { seat: find('.seat'), button: find('.arena'), canvas: find('.arena canvas'), line: find('p'), more: find('small'), loud: find('.loud'), start: find('.play'), results: find('.tally'), hero: new Hero(find('.hero')), modes: [...root.querySelectorAll('.modes button')] });
     this.pen = this.canvas.getContext('2d');
     try { this.saved = JSON.parse(localStorage.getItem(key)); } catch { /* A first round, then. */ }
     const count = value => Number.isInteger(value) && value > 0 ? value : 0;
@@ -117,6 +120,8 @@ export class Capshots extends Painter {
       this.rings = [];
       this.shots = [];
       this.caps = [];
+      this.bursts = [];
+      this.rain = [];
       this.stamp = 9;
       this.quip = pick(lines.start);
       this.onFeel('ready');
@@ -163,7 +168,7 @@ export class Capshots extends Painter {
       this.splash(at, colors.gold, 20, true);
       this.splash(at, colors.white, 6, true);
       this.caps.push({ at: { x: at.x, y: at.y - .2 * large }, who, slot: arena.score[who] - 1, age: 0 });
-      this.rings.push({ at, color: colors.gold, age: 0 });
+      if (!this.still) this.bursts.push({ at, spin: Math.random() * turn, age: 0 });
       this.stamp = 0;
       this.hold = this.still ? 0 : freeze;
       navigator.vibrate?.(arena.winner === null ? 45 : [60, 70, 160]);
@@ -186,6 +191,7 @@ export class Capshots extends Painter {
     saved.best = Math.max(saved.best, saved.streak);
     localStorage.setItem(key, JSON.stringify(saved));
     this.left = encore;
+    if (!who && !this.still) this.rain = Array.from({ length: 50 }, (_, i) => ({ x: 2.6 * Math.random() - 1.3, y: -1.5 - 1.6 * Math.random(), fall: .9 + .6 * Math.random(), spin: 3 + 5 * Math.random(), color: [colors.gold, sides[0].main, sides[1].cap, colors.white][i % 4], age: 0 }));
     this.onFeel(who ? 'won' : 'lost');
     this.go('encore');
   }
@@ -205,6 +211,8 @@ export class Capshots extends Painter {
     this.start.hidden = !big;
     for (const each of Object.values(this.views)) each.options.hidden = each !== big || !['ready', 'over'].includes(big.state);
     this.results.hidden = big?.state !== 'over';
+    this.hero.canvas.hidden = !big || !['ready', 'over'].includes(big.state);
+    this.line.classList.toggle('record', Boolean(big?.state === 'over' && big.record));
     if (big) return this.tellBattle(big);
     const { state, arena: { score, winner, stats }, saved: { streak, best } } = this, won = winner === 0;
     const hits = stats.shots ? `${stats.hits}/${stats.shots} hits` : 'No shots';
@@ -255,7 +263,11 @@ export class Capshots extends Painter {
   }
 
   step(dt, still) {
-    if (this.big) return this.big.step(dt, still);
+    const { big, hero } = this;
+    if (big) {
+      if (!hero.canvas.hidden && this.root.style.visibility !== 'hidden') hero.draw(Math.min(dt, .05), still, this.mode, big.state === 'over', big.ending);
+      return big.step(dt, still);
+    }
     this.still = still;
     dt = Math.min(dt, .05);
     const shown = this.shown();
@@ -300,6 +312,10 @@ export class Capshots extends Painter {
     for (const each of [...this.rings, ...this.shots]) each.age += world;
     for (const each of this.caps) each.age += still ? 9 : world;
     this.caps = this.caps.filter(({ age }) => age < flying);
+    for (const each of this.bursts) each.age += world;
+    this.bursts = this.bursts.filter(({ age }) => age < .4);
+    for (const each of this.rain) each.age += dt;
+    this.rain = this.rain.filter(({ age }) => age < 4);
     this.stamp += dt;
     this.drops = this.drops.filter(({ age, life }) => age < life);
     this.rings = this.rings.filter(({ age }) => age < .5);
@@ -332,13 +348,21 @@ export class Capshots extends Painter {
     for (const shot of this.shots) this.shot(shot);
     // The one in front covers the other.
     const order = drones.map((drone, who) => ({ drone, who, y: Math.sin(drone.angle) })).sort((a, b) => a.y - b.y);
+    for (const { at, spin, age } of this.bursts) {
+      const part = age / .4, size = .52 * (part < .2 ? .6 + 2 * part : 1 - ((part - .2) / .8) ** 2);
+      pen.fillStyle = colors.gold;
+      this.burst(at.x, at.y - .05, size, 12, spin);
+      pen.fillStyle = colors.white;
+      this.burst(at.x, at.y - .05, size * .62 * (1 - part), 10, spin + .3);
+    }
     for (const { drone, who } of order) this.drone(who, drone);
     if (!drones[0].gone && this.state === 'playing') this.aim(drones[0]);
     for (const { at, color, age } of this.rings) {
       const part = age / .5;
-      pen.lineWidth = .035 * (1 - part);
-      pen.strokeStyle = color;
-      this.circle(at.x, at.y - .07, .18 + .45 * (1 - (1 - part) ** 3), true);
+      pen.globalAlpha = .5 * (1 - part);
+      pen.fillStyle = color;
+      this.circle(at.x, at.y - .07, .18 + .45 * (1 - (1 - part) ** 3));
+      pen.globalAlpha = 1;
     }
     for (const { x, y, dx, size, age, life, color, star } of this.drops) {
       const small = size * (1 - (age / life) ** 2);
@@ -349,6 +373,13 @@ export class Capshots extends Painter {
     for (const each of this.caps) this.flyingCap(each);
     pen.restore();
     pen.setTransform(unit, 0, 0, unit, half, half);
+    for (const { x, y, fall, spin, color, age } of this.rain) {
+      pen.save();
+      pen.translate(x + .03 * Math.sin(age * spin), y + fall * age);
+      pen.rotate(age * spin);
+      this.box(-.022, -.012, .044, .024 * Math.abs(Math.cos(age * spin)) + .002, 0, color);
+      pen.restore();
+    }
     if (this.stamp < stamped) this.shout();
   }
 
@@ -421,9 +452,11 @@ export class Capshots extends Painter {
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
     if (ready) {
-      this.cap(0, -.075, .27, sides[0]);
+      // The cap hops, to say that it is ready.
+      const hop = this.still ? 0 : Math.max(0, Math.sin(this.time * 3.2)) ** 2;
+      this.cap(0, -.075 - .05 * hop, .27, sides[0], -1, -.12 * hop);
       pen.fillStyle = colors.gold;
-      this.sparkle(.11, -.15, .07);
+      this.sparkle(.11, -.15 - .05 * hop, .07 + .02 * hop, this.time * (this.still ? 0 : .8));
       pen.fillStyle = colors.text;
       pen.font = '700 .17px "Barlow Condensed", Barlow, sans-serif';
       return pen.fillText(state === 'ready' ? 'Tap to play' : 'Tap to go on', 0, .13);
@@ -540,8 +573,10 @@ export class Capshots extends Painter {
     pen.translate(.075 - kick, 0);
     this.gun(full);
     if (kick) {
+      pen.fillStyle = side.main;
+      this.burst(.13, 0, .085, 7, time * 20);
       pen.fillStyle = colors.white;
-      this.sparkle(.13, 0, .06);
+      this.burst(.13, 0, .05, 6, 1);
     }
     // Before Glint fires, light gathers in front of its gun.
     if (charge) {
