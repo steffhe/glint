@@ -3597,6 +3597,56 @@ def on_the_desk(page, name, press):
     fresh.close()
 
 
+def talking_at_the_desk(page, name, press, gemini):
+    """Everything you need for a conversation is in Desk view: the button, what Glint says and what goes wrong."""
+    kept = page.evaluate("[localStorage['glint-passcode'] ?? null, localStorage['glint-subtitles'] ?? null]")
+    page.evaluate("localStorage['glint-passcode'] = 'sparkle'; localStorage['glint-subtitles'] = 'on'")
+    page.reload()
+    expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
+    page.evaluate("() => { window.ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); }")
+    desk, talk, hint, status = (page.locator(part) for part in ("#desk", "#talk", "#hint", "#status"))
+    gemini.mute, gemini.failed, gemini.loud = False, False, 0
+    press("#stand")
+    expect(desk).to_be_visible()
+    # What goes wrong is said, also here.
+    page.evaluate("() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('', 'NotAllowedError')); }")
+    press("#talk")
+    expect(hint).to_contain_text("Microphone blocked")
+    expect(hint).to_be_visible()
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-desk-problem.png")
+    digits, told = page.locator("#desk svg").bounding_box(), hint.bounding_box()
+    assert told["y"] >= digits["y"] + digits["height"] and told["y"] + told["height"] <= page.viewport_size["height"], (digits, told)
+    page.evaluate("() => { navigator.mediaDevices.getUserMedia = ask; }")
+    press("#talk")
+    expect(talk).to_have_text("End talk")
+    expect(page.locator("#words p").last).to_have_text("Hei! Jeg er Glint.", timeout=15000)
+    expect(page.locator("#words p").last).to_be_visible()
+    expect(desk).to_be_visible()
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-desk-talk.png")
+    digits, said = page.locator("#desk svg").bounding_box(), page.locator("#words").bounding_box()
+    assert said["y"] >= digits["y"] + digits["height"] - 2 and said["y"] + said["height"] <= page.viewport_size["height"], (digits, said)
+    corner, leave = page.locator("footer > .actions").bounding_box(), page.locator("#exit")
+    page.locator("#touch").hover()
+    assert not leave.is_visible() or corner["x"] + corner["width"] <= leave.bounding_box()["x"] or corner["y"] + corner["height"] <= leave.bounding_box()["y"], (corner, leave.bounding_box())
+    # You can also end it from another page.
+    page.keyboard.press("ArrowRight")
+    expect(desk).to_be_hidden()
+    press("#talk")
+    expect(talk).to_be_hidden()
+    page.keyboard.press("ArrowLeft")
+    expect(talk).to_have_text("Talk")
+    expect(talk).to_be_visible()
+    expect(status).to_have_text("Classic")
+    page.keyboard.press("Escape")
+    expect(desk).to_be_hidden()
+    page.evaluate("""([passcode, subtitles]) => { for (const [key, value] of Object.entries({ 'glint-passcode': passcode, 'glint-subtitles': subtitles }))
+        value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value); }""", kept)
+    page.reload()
+    expect(status).to_have_text("Classic", timeout=60000)
+
+
 def without_connection(browser):
     """Glint keeps a whole copy of itself, and opens it when the site doesn't answer."""
     page = beside_the_desk(browser.new_page())
@@ -3874,6 +3924,7 @@ with sync_playwright() as pw:
             closed(page, name, press, gemini)
             by_itself(page, name, press, gemini)
             on_the_desk(page, name, press)
+            talking_at_the_desk(page, name, press, gemini)
             if name == "desktop":
                 scrolling(page)
                 two_devices(page, name, press, gemini)

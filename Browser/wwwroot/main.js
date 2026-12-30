@@ -88,7 +88,9 @@ function hint() {
 }
 
 // The line at the bottom belongs to the open page until something more urgent needs it.
+let saidAt = -Infinity;
 function say(message, problem) {
+  if (message) saidAt = performance.now();
   $('hint').textContent = message || hint();
   $('hint').classList.toggle('resting', !message);
   $('hint').classList.toggle('problem', Boolean(problem));
@@ -428,7 +430,11 @@ function heard(text, fresh) {
   line('glint', text, fresh);
   if (sources) link();
   memory.hear('glint', text);
-  if (talk?.voice) return;
+  if (talk?.voice) {
+    // The subtitles need the place.
+    saidAt = -Infinity;
+    return;
+  }
   clearTimeout(resting);
   // With sound, the mouth follows the voice instead.
   if (readsAloud()) {
@@ -882,7 +888,13 @@ function standUp(full = true) {
 
 // The clock leaves together with the face when you swipe, and makes way for what you do with Glint.
 function showDesk(dt) {
-  const root = $('desk'), offset = pager.offset(0, pager.position), busy = night || talk || resting || choosing() || writing();
+  const root = $('desk'), offset = pager.offset(0, pager.position), { classList } = document.body, hint = $('hint').classList;
+  // Talking leaves the clock where it is, unless links or a picture need its place.
+  const busy = night || resting || choosing() || writing() || seeing() || talk && (!talk.voice || classList.contains('searched'));
+  // What Glint has to say about itself takes the line's place for a while: that it connects, or what went wrong.
+  const ago = performance.now() - saidAt;
+  classList.toggle('noting', standing && !night && !hint.contains('resting') && (talk ? !talk.ready || hint.contains('problem') || ago < 8000 : ago < (hint.contains('problem') ? 20000 : 8000)));
+  classList.toggle('home', pager.page === 0);
   const shown = standing && !busy && Math.abs(offset) < 1;
   root.hidden = !shown;
   raise(shown, !night && Math.abs(offset) < .01);
