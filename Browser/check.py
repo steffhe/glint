@@ -3527,8 +3527,8 @@ def beside_the_desk(page):
 
 
 def on_the_desk(page, name, press):
-    """The face stays awake with a small clock, and what comes next shows beside it now and then."""
-    desk, words = page.locator("#desk"), page.locator("#desk p")
+    """The face stays awake above a big clock, and what comes next shows below it."""
+    desk, words = page.locator("#desk"), page.locator("#desk button")
     page.evaluate("localStorage['glint-todo'] = JSON.stringify([{ id: 'a', text: 'Kjøpe melk og brød' }])")
     page.reload()
     expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
@@ -3537,13 +3537,23 @@ def on_the_desk(page, name, press):
     assert all(a["x"] + a["width"] <= b["x"] for a, b in zip(top, top[1:])) and top[-1]["x"] + top[-1]["width"] <= page.viewport_size["width"], top
     press("#stand")
     expect(desk).to_be_visible()
-    expect(desk).to_contain_text(re.compile(r"^\d\d:\d\d"))
-    expect(words).to_be_visible(timeout=10000)
+    expect(desk).to_have_attribute("aria-label", re.compile(r"^\d\d:\d\d"))
+    expect(words).to_contain_text("Kjøpe melk og brød", timeout=10000)
     page.wait_for_timeout(1200)
     page.screenshot(path=f"screens/{name}-desk.png")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight + 1")
     box, width = desk.bounding_box(), page.viewport_size["width"]
     assert box["x"] >= -10 and box["x"] + box["width"] <= width + 10, box
+    digits, line = page.locator("#desk svg").bounding_box(), words.bounding_box()
+    assert digits["width"] >= 190 and digits["y"] >= page.viewport_size["height"] / 2 and line["y"] + line["height"] <= page.viewport_size["height"], (digits, line)
+    # A tap opens the list it is from, and the clock is back with the face.
+    press("#desk button")
+    expect(desk).to_be_hidden()
+    expect(page.locator("#today")).to_contain_text("Kjøpe melk og brød")
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowLeft")
+    expect(desk).to_be_visible()
+    page.wait_for_timeout(900)
     # It comes back by itself after a reload, and you leave it like the face view.
     page.reload()
     expect(desk).to_be_visible(timeout=60000)

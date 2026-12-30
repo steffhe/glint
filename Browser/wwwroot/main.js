@@ -44,7 +44,7 @@ const touch = $('touch');
 const exit = $('exit');
 const loading = $('loading');
 const preference = matchMedia('(prefers-reduced-motion: reduce)');
-let reduced = preference.matches, bare = false, api, frame, last, exitTimer, pager, clock, nightClock, calendar, timer, today, player, github, youtube, memory, notes, game, match, capshots, keypad, focus, actions, alerts, star, sync, undo, agents, push, camera, ear, planner, day, desk;
+let reduced = preference.matches, bare = false, api, frame, last, exitTimer, pager, clock, nightClock, deskClock, calendar, timer, today, player, github, youtube, memory, notes, game, match, capshots, keypad, focus, actions, alerts, star, sync, undo, agents, push, camera, ear, planner, day, desk;
 
 function options() {
   api.Options(reduced);
@@ -622,7 +622,7 @@ function placeFace(offset) {
     visor.style.transform = '';
     return api.Slide(offset);
   }
-  const { clientWidth: width, clientHeight: height } = $('screen');
+  const { clientWidth: width, clientHeight: height } = visor;
   // How much of the way each seat pulls. What is left belongs to the face's own page, or to a page without a face.
   const pulls = near.map(({ beside }) => 1 - Math.abs(beside)), gliding = near.length > 1 || Math.abs(offset) < 1;
   let x = gliding ? 0 : near[0].beside * width, y = 0, size = 1 - (gliding ? pulls.reduce((a, b) => a + b) : 1);
@@ -810,7 +810,7 @@ function animate(time) {
     update();
   }
   capshots.step(dt, reduced);
-  if (standing) $('desk').hidden = night || Boolean(talk) || resting || pager.page !== 0 || choosing() || writing();
+  if (standing) showDesk(dt);
   moveStar(dt, time);
   requestAnimationFrame(animate);
 }
@@ -847,6 +847,7 @@ function faceOnly(enabled, full = true) {
   bare = enabled;
   document.body.classList.toggle('bare', bare);
   exit.hidden = !bare;
+  exit.textContent = standing ? 'Exit desk view' : 'Exit face view';
   if (bare) {
     revealExit();
     // An embedded browser may allow only the in-page version.
@@ -859,9 +860,9 @@ function faceOnly(enabled, full = true) {
   update();
 }
 
-// For a screen that stands on your desk: the face fills it and stays awake, with a small clock and what comes next.
+// For a screen that stands on your desk: the face fills it and stays awake, above a big clock and what comes next.
 // Late at night it turns into the night clock by itself.
-let standing = false, dozed = false;
+let standing = false, dozed = false, peeking = false;  // peeking: you tapped what comes next.
 // Glint opens like this, unless you left it earlier in this tab, or a notification or a login brought you here for something else.
 const standKey = 'glint-desk', opensOnDesk = sessionStorage.getItem(standKey) !== 'off' && !/[?&](about|state)=/.test(location.search);
 function standUp(full = true) {
@@ -879,11 +880,37 @@ function standUp(full = true) {
   stayAwake();
 }
 
+// The clock leaves together with the face when you swipe, and makes way for what you do with Glint.
+function showDesk(dt) {
+  const root = $('desk'), offset = pager.offset(0, pager.position), busy = night || talk || resting || choosing() || writing();
+  const shown = standing && !busy && Math.abs(offset) < 1;
+  root.hidden = !shown;
+  raise(shown, !night && Math.abs(offset) < .01);
+  if (!shown) return;
+  root.style.setProperty('--slide', `${(offset * 100).toFixed(2)}%`);
+  root.inert = pager.page !== 0;
+  deskClock.step(dt, reduced);
+}
+
+// The face moves up to make room, or back again.
+function raise(up, moving) {
+  const { classList } = document.body, visor = $('visor');
+  if (classList.contains('raised') === up) return;
+  const place = () => ({ middle: visor.offsetTop + visor.offsetHeight / 2, size: Math.min(visor.offsetWidth / 1500, visor.offsetHeight / 900) });
+  const from = place();
+  classList.toggle('raised', up);
+  // Beside a game, the face is placed by its measures.
+  pager.draw();
+  if (reduced || !moving) return;
+  const to = place();
+  visor.animate([{ transform: `translateY(${from.middle - to.middle}px) scale(${from.size / to.size})` }], heavy);
+}
+
 function standDown() {
   standing = false;
   sessionStorage.setItem(standKey, 'off');
   document.body.classList.remove('desk');
-  $('desk').hidden = true;
+  showDesk(0);
   want();
   sleepAgain();
 }
@@ -891,6 +918,9 @@ function standDown() {
 function checkDesk(now) {
   if (!standing) return;
   desk.tick();
+  // The page you had a look at closes again when you have left it alone.
+  if (pager.page === 0) peeking = false;
+  else if (peeking && performance.now() - touched > 120000 && !talk && !document.querySelector('dialog[open]')) pager.go(0);
   if (night) {
     // Only what began by itself ends by itself.
     if (dozed && !day.late(now)) nightOff();
@@ -1251,6 +1281,7 @@ function connect() {
   for (const canvas of $('visor').querySelectorAll('canvas')) steady(canvas);
   clock = new Clock($('time'));
   nightClock = new Clock($('night'));
+  deskClock = new Clock($('desk'));
   timer = new Timer($('timer'), {
     onDone: timeUp,
     told: () => alertsOn() && push.chosen === 'on' && push.kinds.includes('timer')
@@ -1390,11 +1421,16 @@ function connect() {
       const { event } = calendar.next(), [reminder] = notes.open, now = Date.now();
       return {
         timer: timer.end && [timer.text.textContent, { focus: 'Focus', break: 'Break', timer: 'Timer' }[focus.use]],
-        going: today.going, event: event && { when: today.when(event), title: event.title },
+        going: today.going, event: event && { when: today.when(event), title: event.title, start: event.allDay ? NaN : event.start.getTime() },
         // Later ones can wait, and those that are due have an alert.
         reminder: reminder && reminder.at - now < 12 * 3600000 && notes.when(reminder) && { when: notes.when(reminder), text: reminder.text },
         todos: today.open, weather: today.sum
       };
+    },
+    onOpen: about => {
+      peeking = true;
+      if (['todo', 'weather'].includes(about)) open('today', 1);
+      else openAbout(about);
     }
   });
   agents = new Agents($('connect-agents'), { server: voiceServer, onNote: note, onChange: checkSessions });

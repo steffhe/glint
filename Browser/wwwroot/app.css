@@ -792,11 +792,24 @@ body.night,body.night main{background:#040508}
 .bare #pages{visibility:hidden}
 /* Everything wanders a little on a screen that is always on. */
 :is(.desk,.night) :is(#screen,#desk,#night){translate:var(--drift,0 0);transition:translate 8s ease-in-out}
-#desk{position:absolute;inset:auto 0 max(58px,8%);display:flex;align-items:baseline;justify-content:center;gap:16px;padding-inline:20px;pointer-events:none;color:#a7cbe2;font-size:clamp(17px,4.4vmin,30px);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-#desk[hidden],#desk [hidden]{display:none}
-#desk p{display:flex;gap:10px;min-width:0;margin:0;transform-origin:0 60%}
-#desk p b{color:var(--gold);font-weight:600}
-#desk span{overflow:hidden;text-overflow:ellipsis;color:#d5e3f6;font-weight:500}
+/* A big clock with the date and what comes next. The face moves up for it, but keeps most of its size. */
+body{--digits:min(66vw,52vh,480px)}
+#desk{position:absolute;inset:auto 0 max(58px,8%);display:grid;justify-items:center;padding-inline:16px;transform:translateX(var(--slide,0));pointer-events:none;color:#a7cbe2;font-size:clamp(19px,3.4vmin,34px)}
+#desk svg{width:var(--digits);height:auto;overflow:visible;stroke:currentColor;stroke-width:13}
+#desk circle{fill:var(--gold);stroke:none}
+#desk p{margin:.7em 0 0}
+#desk button{display:flex;align-items:baseline;justify-content:center;gap:.5em;max-width:100%;padding:.4em 1em;border:0;background:none;color:#d5e3f6;font-size:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:auto}
+/* Its place is kept, so the clock stays where it is. */
+#desk button[hidden]{visibility:hidden}
+#desk button b{color:var(--gold);font-weight:600}
+#desk button span{overflow:hidden;text-overflow:ellipsis}
+#desk[hidden]{display:none}
+.raised #visor{height:calc(100% - .2*var(--digits) - 6% - 40px);margin-top:0}
+@media(max-height:520px){
+  #desk{bottom:46px}
+  #desk p{margin-top:.4em}
+  #desk:has(button:not([hidden])) p{display:none}
+}
 #exit{position:absolute;right:max(14px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));opacity:.72}
 @media(max-aspect-ratio:1/1){
   body.writing #screen{width:100%;height:42%;margin-top:0}
