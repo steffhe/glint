@@ -1,72 +1,73 @@
-import { hour } from './clock.js';
 import { spring } from './liquid.js';
+import { hour } from './clock.js';
 
-const second = 1000;
-const every = 50 * second, stays = 14 * second;  // How often something shows beside the clock, and for how long.
+const second = 1000, minute = 60 * second;
+const stays = 15 * second;  // How long each thing shows before the next.
 const reach = 9;  // How many pixels everything wanders, so that nothing burns into the screen.
 
-// What is worth a glimpse, as pairs of a time or a number and what it is about.
-export function glimpses({ going, event, reminder, todos, weather }) {
+const wait = left => left < minute ? 'now' : `in ${Math.floor(left / minute)} min`;
+
+// What is worth a glimpse, the most urgent first: { title, text, about, soon }. about is what a tap opens.
+// What is soon counts down and stays until it is over.
+export function glimpses({ timer, going, event, reminder, todos, weather }, now = Date.now()) {
+  const left = going ? going.at - going.walk * minute - now : 0, until = event?.start - now;
   return [
-    going && [`Leave at ${hour.format(going.at - going.walk * 60 * second)}`, `${going.line} to ${going.to}`.trim()],
-    event && [event.when, event.title],
-    reminder && [reminder.when, reminder.text],
-    todos.length && [todos.length === 1 ? 'To do' : `${todos.length} to-dos`, todos[0]],
-    weather && [weather.degrees, `${weather.text} · MET Norway`]
+    timer && { title: timer[0], text: timer[1], about: 'timer', soon: true },
+    going && {
+      title: left < 30 * minute ? `Leave ${wait(left)}` : `Leave at ${hour.format(now + left)}`, text: `${going.line} to ${going.to}`.trim(),
+      about: 'train', soon: left < 30 * minute
+    },
+    event && {
+      title: until >= 0 && until < 30 * minute ? wait(until).replace(/^./, first => first.toUpperCase()) : event.when, text: event.title,
+      about: 'meeting', soon: until >= 0 && until < 30 * minute
+    },
+    reminder && { title: reminder.when, text: reminder.text, about: 'reminder' },
+    todos.length && { title: todos.length === 1 ? 'To do' : `${todos.length} to-dos`, text: todos[0], about: 'todo' },
+    weather && { title: weather.degrees, text: `${weather.text} · MET Norway`, about: 'weather' }
   ].filter(Boolean);
 }
 
-// The small clock under the face in desk mode. Now and then what comes next stretches out beside it.
+// What comes next, on one line under the big clock in desk view. A tap opens it.
 export class Desk {
   #next = 0;
   #turn = 0;
-  #hide = 0;
-  #shown = '';
+  #shown;
 
-  // read returns { timer, ...what glimpses needs }. timer is a pair while one runs, and stays beside the clock.
-  constructor(root, { read }) {
+  // read returns what glimpses needs, and onOpen gets what the line is about.
+  constructor(root, { read, onOpen }) {
     Object.assign(this, { root, read });
-    [this.time, this.words] = root.children;
+    this.line = root.querySelector('button');
+    this.line.onclick = () => onOpen(this.#shown.about);
   }
 
   start() {
-    this.#next = performance.now() + 4 * second;
-    this.#hide = 0;
+    this.#next = this.#turn = 0;
     this.#show(null);
     this.tick();
   }
 
   // Called every second.
   tick(now = performance.now(), date = Date.now()) {
-    const time = hour.format(date);
-    if (this.time.textContent !== time) this.time.textContent = time;
     // Slowly around in a loop that takes about an hour and a half.
-    const at = Math.floor(date / 60000);
+    const at = Math.floor(date / minute);
     document.body.style.setProperty('--drift', `${(reach * Math.sin(at / 7)).toFixed(1)}px ${(reach * Math.cos(at / 9)).toFixed(1)}px`);
-    const { timer, ...rest } = this.read();
-    if (timer) return this.#show(timer);
-    if (now >= this.#next) {
-      const found = glimpses(rest);
-      this.#next = now + every;
-      this.#hide = now + stays;
-      this.#show(found[this.#turn++ % found.length] ?? null);
-    } else if (now >= this.#hide) this.#show(null);
+    const found = glimpses(this.read(), date), soon = found.filter(({ soon }) => soon), those = soon.length ? soon : found;
+    // What shows is kept up to date, and makes way at once when it is over or something is soon.
+    const same = those.find(({ text, about }) => text === this.#shown?.text && about === this.#shown.about);
+    if (same && now < this.#next) return this.#show(same);
+    this.#next = now + stays;
+    this.#show(those[this.#turn++ % those.length] ?? null);
   }
 
-  #show(pair) {
-    const [title, text] = pair ?? [], name = pair ? text : '', [bold, plain] = this.words.children;
-    if (pair) {
-      if (bold.textContent !== title) bold.textContent = title;
-      if (plain.textContent !== text) plain.textContent = text;
-    }
-    if (name === this.#shown) return;
-    const from = this.time.getBoundingClientRect().x, still = document.body.classList.contains('still');
-    this.#shown = name;
-    this.words.hidden = !pair;
-    if (still) return;
-    // The clock makes room, and the words grow out of it.
-    const options = { duration: 900, easing: spring() }, by = from - this.time.getBoundingClientRect().x;
-    if (by) this.time.animate([{ transform: `translateX(${by}px)` }, { transform: 'none' }], options);
-    if (pair) this.words.animate([{ transform: `translateX(${by}px) scale(0)` }, { transform: 'none' }], options);
+  #show(one) {
+    const { line } = this, [bold, plain] = line.children, before = this.#shown;
+    this.#shown = one;
+    line.hidden = !one;
+    if (!one) return;
+    if (bold.textContent !== one.title) bold.textContent = one.title;
+    if (plain.textContent !== one.text) plain.textContent = one.text;
+    if (one.text === before?.text && one.about === before.about || document.body.classList.contains('still')) return;
+    // It swells out of a drop.
+    line.animate([{ transform: 'scale(.1,.4)' }, { transform: 'none' }], { duration: 900, easing: spring() });
   }
 }

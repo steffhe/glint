@@ -34,12 +34,16 @@ test('Glint knows when it is late, and is proud once a day', () => {
   assert.deepEqual([at(28, 10), at(28, 11), at(29, 9)].map(now => day.finish(now)), [true, false, true]);
 });
 
-test('desk mode shows only what there is', () => {
-  assert.deepEqual(glimpses({ todos: [] }), []);
-  assert.deepEqual(glimpses({
-    going: { at: at(28, 16, 40), walk: 10, line: 'L2', to: 'Ski' }, event: { when: '17:00', title: 'Trening' }, reminder: null,
-    todos: ['Melk', 'Brød'], weather: { degrees: '4°', text: 'Rain' }
-  }).map(([title, text]) => [title.replace('.', ':'), text]), [['Leave at 16:30', 'L2 to Ski'], ['17:00', 'Trening'], ['2 to-dos', 'Melk'], ['4°', 'Rain · MET Norway']]);
+test('desk view shows only what there is, and what is soon counts down', () => {
+  const now = at(28, 16), minutes = 60000, short = found => found.map(({ title, text, soon }) => [title.replace('.', ':'), text, Boolean(soon)]);
+  assert.deepEqual(glimpses({ todos: [] }, now), []);
+  const going = { at: at(28, 16, 45), walk: 10, line: 'L2', to: 'Ski' }, event = { when: '17:00', title: 'Trening', start: at(28, 17) };
+  assert.deepEqual(short(glimpses({ going, event, reminder: null, todos: ['Melk', 'Brød'], weather: { degrees: '4°', text: 'Rain' } }, now)), [
+    ['Leave at 16:35', 'L2 to Ski', false], ['17:00', 'Trening', false], ['2 to-dos', 'Melk', false], ['4°', 'Rain · MET Norway', false]]);
+  assert.deepEqual(short(glimpses({ going, event, todos: [] }, now + 32.5 * minutes)), [['Leave in 2 min', 'L2 to Ski', true], ['In 27 min', 'Trening', true]]);
+  assert.deepEqual(short(glimpses({ going, event, todos: [] }, now + 34.5 * minutes))[0], ['Leave now', 'L2 to Ski', true]);
+  assert.deepEqual(short(glimpses({ event: { when: 'Now', title: 'Trening', start: at(28, 17) }, todos: [] }, now + 65 * minutes)), [['Now', 'Trening', false]]);
+  assert.deepEqual(short(glimpses({ timer: ['4:59', 'Focus'], todos: [] }, now)), [['4:59', 'Focus', true]]);
 });
 
 // A site whose files can change, and the copies a browser keeps of it.

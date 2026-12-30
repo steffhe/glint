@@ -126,7 +126,7 @@ export function kinds({ timer, focus, desk, today, calendar, player, github, age
         night();
       }
     },
-    desk: { group: 'Everyday', name: 'Desk mode', read: () => ({ icon: 'desk', label: 'Desk mode' }), press: desk },
+    desk: { group: 'Everyday', name: 'Desk view', read: () => ({ icon: 'desk', label: 'Desk view' }), press: desk },
     night: { group: 'Everyday', name: 'Night mode', read: () => ({ icon: 'night', label: 'Night mode' }), press: night },
     alerts: {
       group: 'Everyday', name: 'Alerts on or off',
