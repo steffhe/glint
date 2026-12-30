@@ -791,7 +791,7 @@ body.night,body.night main{background:#040508}
 .bare:not(:has(#exit[hidden])) #pages,.bare #pages:focus-within{visibility:visible}
 .bare #pages{visibility:hidden}
 /* Everything wanders a little on a screen that is always on. */
-:is(.desk,.night) :is(#screen,#desk,#night){translate:var(--drift,0 0);transition:translate 8s ease-in-out}
+:is(.desk,.night) :is(#screen,#desk,#night),.desk.raised #words{translate:var(--drift,0 0);transition:translate 8s ease-in-out}
 /* A big clock with the date and what comes next. The face moves up for it, but keeps most of its size. */
 body{--digits:min(66vw,52vh,480px)}
 #desk{position:absolute;inset:auto 0 max(58px,8%);display:grid;justify-items:center;padding-inline:16px;transform:translateX(var(--slide,0));pointer-events:none;color:#a7cbe2;font-size:clamp(19px,3.4vmin,34px)}
@@ -810,7 +810,22 @@ body{--digits:min(66vw,52vh,480px)}
   #desk p{margin-top:.4em}
   #desk:has(button:not([hidden])) p{display:none}
 }
+/* Talk stands in the corner, also while Glint shows you another view during a conversation. */
+.desk:is(.home,.talking):not(.night,.watching,.battling,.writing) footer>.actions{display:flex!important;gap:8px;position:fixed;top:max(12px,env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left))}
+.desk footer>.actions button{flex:none;width:auto;height:44px;padding:0 16px}
+.desk footer>.actions :is(#look,#subtitles){width:44px;padding:0}
+.desk footer>.actions :is(#look,#subtitles) span{display:none}
+.desk #pen,.desk:not(.talking) footer>.actions #look{display:none}
+.desk #talk:not([aria-pressed=true]){background:var(--panel);color:var(--sky)}
+.desk.noting footer>#hint{display:block;position:absolute;inset:auto 0 0;width:max-content;max-width:calc(100% - 28px);margin:auto;padding:10px 16px;border-radius:22px;background:var(--panel);font-size:16px;pointer-events:none}
+.noting :is(#pages,#companion),.noting #desk :is(p,button),.raised.talking.subtitled #desk :is(p,button){visibility:hidden}
+/* The subtitles stand under the clock, where the date was. */
+.raised.talking.subtitled:not(.writing){--under:max(42px,8% - 24px)}
+.raised.talking.subtitled:not(.writing) #visor{transform:none}
+.noting.raised #words{visibility:hidden}
+@media(max-height:520px){.raised.talking.subtitled:not(.writing){--under:18px}}
 #exit{position:absolute;right:max(14px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));opacity:.72}
+@media(max-width:360px){.desk.talking #exit{top:calc(max(12px,env(safe-area-inset-top)) + 52px)}}
 @media(max-aspect-ratio:1/1){
   body.writing #screen{width:100%;height:42%;margin-top:0}
   body:is(.writing,.leaving) #chat{inset:42% 0 0;padding-inline:16px}
