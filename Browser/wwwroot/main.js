@@ -616,6 +616,8 @@ function placeFace(offset) {
   const visor = $('visor');
   const near = pager ? [[table, game], [arena, capshots]].map(([page, { seat }]) => ({ seat, beside: pager.offset(page, pager.position) })).filter(({ beside }) => Math.abs(beside) < 1) : [];
   visor.style.transition = near.length ? 'none' : '';
+  // The browser needs no time for a face you can't see.
+  visor.style.visibility = near.length || Math.abs(offset) < 1 ? '' : 'hidden';
   if (!near.length) {
     visor.style.transform = '';
     return api.Slide(offset);
@@ -768,6 +770,15 @@ function markStar() {
     if (here) dot.setAttribute('aria-expanded', String(choosing()));
     else dot.removeAttribute('aria-expanded');
   });
+}
+
+// Avalonia sets the size of the face's canvas before every picture, and the browser then makes a new one, also when
+// the size is the same. That is slow, so only a new size gets through.
+function steady(canvas) {
+  for (const side of ['width', 'height']) {
+    const { get, set } = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, side);
+    Object.defineProperty(canvas, side, { configurable: true, get, set(size) { if (size !== get.call(this)) set.call(this, size); } });
+  }
 }
 
 let place;  // The open page, and the page inside it.
@@ -1236,6 +1247,7 @@ function openAbout(kind) {
 
 function connect() {
   flow();
+  for (const canvas of $('visor').querySelectorAll('canvas')) steady(canvas);
   clock = new Clock($('time'));
   nightClock = new Clock($('night'));
   timer = new Timer($('timer'), {

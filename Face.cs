@@ -41,8 +41,9 @@ internal sealed class Face : Control
         set
         {
             if (slide == value) return;
+            bool seen = Abs(slide) < 1 || Abs(value) < 1;
             slide = value;
-            InvalidateVisual();
+            if (seen) InvalidateVisual();
         }
     }
 
@@ -89,7 +90,8 @@ internal sealed class Face : Control
         // On the way to another page, the eyes stay together.
         motion.Roam = slide == 0 ? Roam : 0;
         motion.Advance(buddy, now, Reduced);
-        InvalidateVisual();
+        // Drawing every frame is the most expensive thing Glint does, so not for a face off the screen.
+        if (Abs(slide) < 1) InvalidateVisual();
     }
 
     public override void Render(DrawingContext dc)

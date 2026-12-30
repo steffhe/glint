@@ -174,8 +174,10 @@ export class Pager {
   draw() {
     this.pages.forEach((page, index) => {
       const offset = this.offset(index, this.position);
-      if (!this.onPlace?.(index, offset)) {
-        page.style.visibility = Math.abs(offset) < 1 ? '' : 'hidden';
+      const hidden = Math.abs(offset) < 1 ? '' : 'hidden';
+      // A page that stays out of sight needs no new place.
+      if (!this.onPlace?.(index, offset) && !(hidden && page.style.visibility)) {
+        page.style.visibility = hidden;
         page.style.setProperty(`--${this.axis}`, offset.toFixed(4));
       }
       this.dots[index].style.setProperty('--near', Math.max(0, 1 - Math.abs(offset)).toFixed(3));

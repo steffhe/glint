@@ -56,6 +56,17 @@ DTSTART;TZID=W. Europe Standard Time:${year}0401T090000\nDURATION:PT30M`)) });
     ['3-31 11:00 Late standup', '4-2 9:00 Standup', '4-3 9:00 Standup', '4-4 9:00 Standup']);
 });
 
+test('looking again, earlier or further ahead finds the same as the first time', async () => {
+  const files = { google: file(event(`UID:r\nSUMMARY:Run\nDTSTART:${year - 3}0105T100000Z\nDURATION:PT1H\nRRULE:FREQ=DAILY`),
+    event(`UID:s\nSUMMARY:Swim\nDTSTART:${year}0301T100000Z\nDURATION:PT1H\nRRULE:FREQ=WEEKLY;COUNT=3`)) };
+  const { events } = await load(files), spans = [[[5, 1], [5, 3]], [[2, 1], [2, 9]], [[7, 1], [7, 20]], [[5, 1], [5, 3]], [[2, 1], [2, 20]]];
+  for (const span of spans) {
+    const found = list(events, ...span);
+    assert.ok(found.length);
+    assert.deepEqual(found, list((await load(files)).events, ...span));
+  }
+});
+
 test('whole days, UTC times and events that are under way', async () => {
   const { events } = await load({ google: file(
     event(`UID:b\nSUMMARY:Ferie\nDTSTART;VALUE=DATE:${year}0327\nDTEND;VALUE=DATE:${year}0330`),
