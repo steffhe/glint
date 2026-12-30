@@ -73,7 +73,7 @@ function table(moves = '', more = {}) {
 
 test('plays a move and tells the answer', async () => {
   const game = table('', { reply: 'e7e5' });
-  assert.deepEqual(await hear(game, { action: 'move', to: 'e4' }), { their_move: 'pawn from e2 to e4', your_move: 'pawn from e7 to e5' });
+  assert.deepEqual(await hear(game, { action: 'move', to: 'e4' }), { played: true, their_move: 'pawn from e2 to e4', your_move: 'pawn from e7 to e5' });
   assert.deepEqual(game.played, ['e2e4', 'e7e5']);
   assert.equal(game.game.turn, 1);
   assert.ok((await hear(game, { action: 'move', piece: 'rook', to: 'a5' })).problem);
@@ -81,7 +81,7 @@ test('plays a move and tells the answer', async () => {
   assert.ok((await hear(game, { action: 'take_back' })).taken_back);
   assert.equal(game.played.length, 0);
   const mate = table('e2e4 e7e5 f1c4 b8c6 d1h5 g8f6');
-  assert.deepEqual(await hear(mate, { action: 'move', piece: 'queen', to: 'f7' }), { their_move: 'queen from h5 to f7, takes a pawn, checkmate', result: 'the person won' });
+  assert.deepEqual(await hear(mate, { action: 'move', piece: 'queen', to: 'f7' }), { played: true, their_move: 'queen from h5 to f7, takes a pawn, checkmate', result: 'the person won' });
   assert.match((await hear(mate, { action: 'move', to: 'e4' })).problem, /over/);
 });
 
@@ -94,4 +94,37 @@ test('never gives up a game or helps against a person by itself', async () => {
   const real = table('e2e4 e7e5', { match: {} });
   for (const action of ['move', 'hint', 'take_back', 'new_game']) assert.match((await hear(real, { action, to: 'd4' })).problem, /Lichess/);
   assert.equal(real.played.length, 2);
+});
+
+test('a move that is sent twice is made once, and never called wrong', async () => {
+  const game = table('', { reply: 'e7e5' }), e4 = { action: 'move', to: 'e4' };
+  // Both at once, as when the first call was cut off.
+  const both = await Promise.all([hear(game, e4), hear(game, { action: 'move', piece: 'pawn', from: 'e2', to: 'e4' })]);
+  for (const each of both) assert.deepEqual([each.played, each.problem, each.their_move, each.your_move], [true, undefined, 'pawn from e2 to e4', 'pawn from e7 to e5']);
+  assert.match(both[1].note, /already/);
+  assert.deepEqual(game.played, ['e2e4', 'e7e5']);
+  // Also much later, and when it takes its own move for yours.
+  game.hearing.at -= 60000;
+  assert.ok((await hear(game, e4)).played);
+  const own = await hear(game, { action: 'move', piece: 'pawn', to: 'e5' });
+  assert.deepEqual([own.problem, own.your_move], [undefined, 'pawn from e7 to e5']);
+  assert.deepEqual([game.played.length, game.game.turn], [2, 1]);
+  // Something else is still wrong.
+  assert.match((await hear(game, { action: 'move', to: 'e6' })).problem, /not allowed/);
+  const last = table('e2e4 e7e5 f1c4 b8c6 d1h5 g8f6'), mate = { action: 'move', piece: 'queen', to: 'f7' };
+  await hear(last, mate);
+  assert.deepEqual([(await hear(last, mate)).result, last.played.length], ['the person won', 7]);
+});
+
+test('the same words soon after are the same move, and later a new one', async () => {
+  // Two rooks on the same line: once the first is taken, the other can take back on the same square.
+  const game = table(), take = { action: 'move', piece: 'rook', to: 'e5' };
+  Object.assign(game, { game: new Chess('4r1k1/8/8/4p3/8/8/4R3/K3R3 w - - 0 1'), reply: 'e8e5' });
+  assert.equal((await hear(game, take)).their_move, 'rook from e2 to e5, takes a pawn');
+  assert.ok((await hear(game, take)).note);
+  assert.deepEqual(game.played, ['e2e5', 'e8e5']);
+  game.hearing.at -= 60000;
+  game.reply = 'g8g7';
+  assert.equal((await hear(game, take)).their_move, 'rook from e1 to e5, takes a rook');
+  assert.deepEqual(game.played, ['e2e5', 'e8e5', 'e1e5', 'g8g7']);
 });
