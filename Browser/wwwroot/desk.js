@@ -16,7 +16,7 @@ export function glimpses({ going, event, reminder, todos, weather }) {
   ].filter(Boolean);
 }
 
-// The small clock under the face in desk mode. Now and then what comes next stretches out beside it.
+// The small clock under the face in desk view. Now and then what comes next stretches out beside it.
 export class Desk {
   #next = 0;
   #turn = 0;

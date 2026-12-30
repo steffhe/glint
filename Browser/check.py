@@ -3520,14 +3520,21 @@ def closed(page, name, press, gemini):
     expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
 
 
+def beside_the_desk(page):
+    """Glint opens in Desk view. Most checks begin outside it, as after leaving it in the same tab."""
+    page.add_init_script("try { sessionStorage['glint-desk'] ??= 'off'; } catch {}")
+    return page
+
+
 def on_the_desk(page, name, press):
     """The face stays awake with a small clock, and what comes next shows beside it now and then."""
     desk, words = page.locator("#desk"), page.locator("#desk p")
     page.evaluate("localStorage['glint-todo'] = JSON.stringify([{ id: 'a', text: 'Kjøpe melk og brød' }])")
     page.reload()
     expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
-    press("#pages [aria-current=true]")
-    page.wait_for_timeout(900)
+    # It stands at the top beside the other two ways to see only the face, and everything there fits.
+    top = [page.locator(f"header {part}").bounding_box() for part in ("h1", "#stand", "#window", "#full")]
+    assert all(a["x"] + a["width"] <= b["x"] for a, b in zip(top, top[1:])) and top[-1]["x"] + top[-1]["width"] <= page.viewport_size["width"], top
     press("#stand")
     expect(desk).to_be_visible()
     expect(desk).to_contain_text(re.compile(r"^\d\d:\d\d"))
@@ -3537,22 +3544,34 @@ def on_the_desk(page, name, press):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight + 1")
     box, width = desk.bounding_box(), page.viewport_size["width"]
     assert box["x"] >= -10 and box["x"] + box["width"] <= width + 10, box
-    # It comes back by itself after a restart, and you leave it like the face view.
+    # It comes back by itself after a reload, and you leave it like the face view.
     page.reload()
     expect(desk).to_be_visible(timeout=60000)
     page.locator("#touch").hover()
     press("#exit")
     expect(desk).to_be_hidden()
     expect(page.locator("header")).to_be_visible()
-    assert page.evaluate("localStorage['glint-desk'] === undefined")
+    assert page.evaluate("sessionStorage['glint-desk'] === 'off'")
     page.evaluate("delete localStorage['glint-todo']")
     page.reload()
     expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
+    expect(page.locator("header")).to_be_visible()
+    # A fresh page opens in it, but not when a notification brought you there.
+    fresh = page.context.browser.new_page(viewport=page.viewport_size)
+    fresh.goto(base)
+    expect(fresh.locator("#desk")).to_be_visible(timeout=60000)
+    expect(fresh.locator("header")).to_be_hidden()
+    fresh.close()
+    fresh = page.context.browser.new_page(viewport=page.viewport_size)
+    fresh.goto(base + "?about=reminder")
+    expect(fresh.locator("#status")).to_have_text("Classic", timeout=60000)
+    expect(fresh.locator("header")).to_be_visible()
+    fresh.close()
 
 
 def without_connection(browser):
     """Glint keeps a whole copy of itself, and opens it when the site doesn't answer."""
-    page = browser.new_page()
+    page = beside_the_desk(browser.new_page())
     page.goto(base)
     expect(page.locator("#status")).to_have_text("Classic", timeout=60000)
     for _ in range(80):
@@ -3596,7 +3615,7 @@ def stale(browser):
 
 def two_devices(page, name, press, gemini):
     """What you do here shows up on another device with the passcode, and the other way around."""
-    here, there = page, page.context.browser.new_page(viewport=dict(width=820, height=1000))
+    here, there = page, beside_the_desk(page.context.browser.new_page(viewport=dict(width=820, height=1000)))
     problems = []
     there.on("pageerror", lambda error: problems.append(str(error)))
     gemini.serve(there)
@@ -3665,6 +3684,7 @@ with sync_playwright() as pw:
                 burst: pieces.some(piece => piece.style.display !== 'none') }; }""")
         # The taps that Chrome sent no click for, and Glint caught.
         page.add_init_script("window.caught = []; addEventListener('click', e => e.isTrusted || caught.push(e.target.textContent.trim() || e.target.id), true)")
+        beside_the_desk(page)
         page.goto(base)
         status = page.locator("#status")
         def press(selector):

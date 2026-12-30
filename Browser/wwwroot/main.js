@@ -862,14 +862,15 @@ function faceOnly(enabled, full = true) {
 // For a screen that stands on your desk: the face fills it and stays awake, with a small clock and what comes next.
 // Late at night it turns into the night clock by itself.
 let standing = false, dozed = false;
-const standKey = 'glint-desk';
+// Glint opens like this, unless you left it earlier in this tab, or a notification or a login brought you here for something else.
+const standKey = 'glint-desk', opensOnDesk = sessionStorage.getItem(standKey) !== 'off' && !/[?&](about|state)=/.test(location.search);
 function standUp(full = true) {
   if (standing) return;
   choose(false);
   write(false);
   standing = true;
   dozed = false;
-  localStorage.setItem(standKey, 'on');
+  sessionStorage.setItem(standKey, 'on');
   document.body.classList.add('desk');
   pager.go(0);
   faceOnly(true, full);
@@ -880,7 +881,7 @@ function standUp(full = true) {
 
 function standDown() {
   standing = false;
-  localStorage.removeItem(standKey);
+  sessionStorage.setItem(standKey, 'off');
   document.body.classList.remove('desk');
   $('desk').hidden = true;
   want();
@@ -902,7 +903,7 @@ function checkDesk(now) {
   dozed = true;
 }
 
-// What the keypad and desk mode show is kept up to date.
+// What the keypad and desk view show is kept up to date.
 let needed = new Set();
 function want(needs = needed) {
   needed = needs;
@@ -1798,7 +1799,7 @@ function connect() {
   star.put({ ...centre(loading.querySelector('svg').getBoundingClientRect()), size: 20 });
   loading.hidden = true;
   requestAnimationFrame(animate);
-  if (localStorage.getItem(standKey) === 'on') standUp(false);
+  if (opensOnDesk) standUp(false);
   meet();
   stock();
 }

@@ -284,7 +284,7 @@ The app is limited to you and up to five people you add in the dashboard. Spotif
 
 Your login is stored only in your browser and is sent only to Spotify. Glint asks what is playing only while the widget is in view, asks for your lists only while you look at them, and asks once before **Talk** so it can pause the music. Liked Songs and recent songs need permissions that Glint didn't ask for before, so an older login has to be approved once more. To disconnect, tap the song title and press **Disconnect Spotify**, which deletes the login. [Spotify's policy](https://developer.spotify.com/policy) doesn't allow voice control or AI assistants to control it, so **Talk** has no access to the music beyond pausing it.
 
-**Desk mode** is for an old phone or tablet that stands on your desk. Tap the star and then **Desk**, or press K. The face fills the screen and stays awake above a small clock, and about once a minute something shows beside it: when to leave, your next event or reminder, your to-dos or the weather. A running timer stays there. Everything wanders a few pixels, so that nothing burns into the screen. From 23:00 to 06:00 it turns into night mode when you have left it alone for two minutes. It comes back by itself when the page opens again, and you leave it like the face view. There is also a key for it on the [keypad](#keys). `desk.js` decides what shows.
+**Desk view** is how Glint opens. When you have left it, press **Desk view** at the top, beside **Face only** and **Full screen**, or press K. The face fills the screen and stays awake above a small clock, and about once a minute something shows beside it: when to leave, your next event or reminder, your to-dos or the weather. A running timer stays there. Everything wanders a few pixels, so that nothing burns into the screen. From 23:00 to 06:00 it turns into night mode when you have left it alone for two minutes. You leave it like the face view, and it stays away while you reload that tab. A notification or a login takes you straight to its page instead. There is also a key for it on the [keypad](#keys). `desk.js` decides what shows.
 
 **Night mode**, the moon at the top, shows a dim clock with Glint asleep. It keeps the screen on where the browser allows it. Tap anywhere to wake Glint.
 
@@ -471,6 +471,7 @@ Try **Play demo** to see a 9.5-second conversation. Move the pointer over the fa
 | Start or interrupt the demo | D |
 | Replay the sparkle chase and wink (motion on) | C |
 | Toggle motion | M |
+| Open Desk view | K |
 | Show only the face, full screen | F or F11 |
 | Leave full screen | Esc or double-tap |
 | Return to Classic in windowed mode | Esc |
