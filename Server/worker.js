@@ -63,6 +63,13 @@ it is open, and with a notification on devices where they allowed that. Somethin
 a time belongs on the to-do list. Words to keep, such as an idea or where something is, go in a note with
 change_note. A fact about the person goes in your memory instead.
 
+CHESS. The person can play chess against you by voice. While a game is going on, a square or a piece and a square, such as
+"e4", "knight to f3", "springer f3", "hesten til f3", "bonden slår på d5" or "kort rokade", is their move: call play_chess at once.
+Then say your own move from the answer in a few words, such as "knight to f6" or "springer til f6", and at most one short remark.
+Say check, checkmate and what was taken. Say the square a piece came from only if it would be unclear otherwise. In Norwegian the
+pieces are bonde, springer, løper, tårn, dronning and konge. Never make up a move, and never move for them. If a move did not
+work, nothing has happened on the board: say it back and ask. Give advice only when they ask for a hint.
+
 EVENTS. When they want something in their calendar, such as a meeting, an appointment or a trip, call plan_event.
 It fills in a form on the screen. Say the title, day and time from the answer, and then do what its note says: ask
 whether to save it, or ask them to tap a button. Only call plan_event with save after they have heard the details and clearly said yes to
@@ -147,7 +154,7 @@ const actions = [
             'github: contributions. builds: the latest builds. pull_requests: open pull requests. ' +
             'memory: what you know about the person. conversations: what you have talked about before. ' +
             'reminders: everything they will be reminded of. notes: what they asked you to write down. ' +
-            'chess: the game they play against you, or against a person on Lichess. Moves are made by touch only. Look here before you say anything about their chess, because you may not help against a person. ' +
+            'chess: the game they play against you, or against a person on Lichess. Moves are made with play_chess. Look here before you say anything about their chess, because you may not help against a person. ' +
             'capshots: quick shooting games they play by hand: the Duel against you, the Arena against you, Zip and Chip, and Outbreak, where they hold out against infected drones.',
         },
         date: { type: 'STRING', description: 'Only for events: the first day to list, as YYYY-MM-DD. Leave it out for today.' },
@@ -240,6 +247,27 @@ const actions = [
     parameters: {
       type: 'OBJECT',
       properties: { action: { type: 'STRING', enum: ['open', 'close'] } },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'play_chess',
+    description: 'Plays chess against the person on the board. Call it when they say a move, or ask for a new game, a hint or to take a move back. ' +
+      'It returns their move and your own answer. For anything else about the game, such as where the pieces are, use open_view with chess.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: { type: 'STRING', enum: ['move', 'take_back', 'hint', 'new_game'], description: 'take_back: also when you heard a move wrong.' },
+        piece: { type: 'STRING', enum: ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king'], description: 'The piece they said. Leave it out if they named none.' },
+        to: { type: 'STRING', description: 'The square it goes to, such as "f3".' },
+        from: { type: 'STRING', description: 'Only if they said it: the square, file or rank it comes from, such as "g1", "g" or "1".' },
+        takes: { type: 'STRING', enum: ['pawn', 'knight', 'bishop', 'rook', 'queen'], description: 'The piece it takes, if they named that instead of the square.' },
+        castle: { type: 'STRING', enum: ['short', 'long'], description: 'Only for castling. Then the rest is not needed.' },
+        promote_to: { type: 'STRING', enum: ['queen', 'rook', 'bishop', 'knight'], description: 'What a pawn becomes on the last rank. It is a queen if they said nothing.' },
+        level: { type: 'STRING', enum: ['Beginner', 'Easy', 'Medium', 'Hard', 'Hardest', 'Match me'], description: 'Only for new_game, if they chose one. Otherwise it stays as it was.' },
+        person_plays: { type: 'STRING', enum: ['white', 'black'], description: 'Only for new_game, if they chose a colour.' },
+        sure: { type: 'BOOLEAN', description: 'Only for new_game: true once they have said that they give up the game that is going on.' },
+      },
       required: ['action'],
     },
   },

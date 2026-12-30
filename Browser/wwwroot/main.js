@@ -81,7 +81,7 @@ function hint() {
     case keys: return last ? 'Swipe down for more keys · Hold one to change it' : 'Swipe up for more keys · Hold one to change it';
     case code: return !github.data ? 'Swipe for more' : at < 1 ? 'Swipe up for builds and pull requests' : 'Tap one to open it on GitHub';
     case mind: return !memory.notes ? 'Swipe for more' : at < memory.talks ? 'Swipe up for what we’ve talked about' : 'Swipe down for what I know about you';
-    case table: return game.match ? game.match.live ? 'Tap or drag a piece to move it · Glint can’t help here' : 'A game on Lichess' : game.puzzle ? game.puzzle.done ? 'Tap Glint to go on' : 'Find the best move · Tap Glint for a hint' : game.tour ? 'Swipe the board · Tap Glint for the next mistake' : 'Tap or drag a piece to move it · Tap Glint for a hint';
+    case table: return game.match ? game.match.live ? 'Tap or drag a piece to move it · Glint can’t help here' : 'A game on Lichess' : game.puzzle ? game.puzzle.done ? 'Tap Glint to go on' : 'Find the best move · Tap Glint for a hint' : game.tour ? 'Swipe the board · Tap Glint for the next mistake' : 'Tap, drag or say your move in Talk · Tap Glint for a hint';
     case arena: return capshots.hint;
     default: return notice.hidden || folding ? pager.order.length > 1 ? welcome : 'Tap the star for faces and pages' : 'Tap the alert to open it · Swipe it up to put it away';
   }
@@ -495,7 +495,7 @@ async function talkOn(passcode, voice = true) {
     if (!voice) return;
     if (document.hidden) next.stop();
     else {
-      showTalk('on', 'Say hello or ask for a view · Google Gemini hears you');
+      showTalk('on', `${pager.page === table && !game.match ? 'Say your move, such as “knight to f3”' : 'Say hello or ask for a view'} · Google Gemini hears you`);
       if (wanted) look(true);
       wanted = false;
     }

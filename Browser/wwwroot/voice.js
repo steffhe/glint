@@ -279,6 +279,10 @@ export function voice({ go, timer, calendar, today, youtube, github, memory, not
       if (problem) return { problem };
       return results.length ? { results: results.map(({ title, url, text, published }) => ({ title, site: new URL(url).hostname, text, published })) } : { problem: 'Nothing was found.' };
     },
+    play_chess: said => {
+      go('chess');
+      return game.hear(said);
+    },
     remember: async ({ text }) => {
       const { problem, number } = await memory.remember(String(text ?? ''));
       return problem ? { problem } : { saved: true, number };

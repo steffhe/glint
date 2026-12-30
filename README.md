@@ -105,7 +105,9 @@ Glint gives no hints and no opinion there, in **Talk** either, because [Lichess 
 
 On every level but the highest, Glint overlooks things as a person would: a piece it could take, or an answer that spoils its plan. The lower the level, the more it misses.
 
-Glint plays by itself on your device, without a chess service or an account, so that game also works offline once the page has loaded. The rules and its way of thinking are in `chess.js`, which runs in a worker (`thinker.js`), and the board is in `game.js`. `sound.js` makes the sounds. In a conversation you can ask how the game is going, but moves are made by touch only.
+Glint plays by itself on your device, without a chess service or an account, so that game also works offline once the page has loaded. The rules and its way of thinking are in `chess.js`, which runs in a worker (`thinker.js`), and the board is in `game.js`. `sound.js` makes the sounds.
+
+In **Talk** you can play by voice, in English or Norwegian: "e4", "springer til f3", "bishop takes the knight" or "kort rokade". Glint plays your move, thinks, and says its own. If it isn't sure which piece you mean, it asks, and nothing moves. You can also ask for a hint, a new game, where the pieces are, or to take a move back, which helps if Glint heard you wrong. Puzzles work the same way. Games against people on Lichess are played by touch only. Gemini hears the move, and `spoken.js` finds it on the board, so only moves that are allowed can be made.
 
 ### Capshots
 
@@ -408,7 +410,7 @@ The Worker sends Tavily the words that Gemini searches for, and your country whe
 
 ### What is sent
 
-When you ask, what that view shows is sent to Gemini so that it can answer. This can include event titles, to-dos, reminders, notes, the names of your stops, and repository and pull request titles. Nothing is sent from views you don't ask about. Music and videos are started by touch, and nothing about Spotify is sent.
+When you ask, what that view shows is sent to Gemini so that it can answer. This can include event titles, to-dos, reminders, notes, the names of your stops, and repository and pull request titles. While you play chess by voice, the moves are sent too. Nothing is sent from views you don't ask about. Music and videos are started by touch, and nothing about Spotify is sent.
 
 A small Cloudflare Worker in `Server/` holds the API key. It checks your passcode and gives the page a token that can only open this one kind of voice session. Audio goes straight to Google and does not pass through the Worker.
 
