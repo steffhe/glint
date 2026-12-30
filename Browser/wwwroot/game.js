@@ -1,4 +1,5 @@
 import { spring } from './liquid.js';
+import { hear, standing } from './spoken.js';
 import { difficulties, games, puzzle, sites } from './sites.js';
 import { Chess, becomes, between, castles, from, levels, matching, nameOf, stride, text, to, won, worth } from './chess.js';
 
@@ -965,13 +966,16 @@ export class Game {
     return { x: box.right - .14 * box.width, y: box.y + .14 * box.height, size: Math.max(6, .19 * box.width) };
   }
 
+  // A move, or something else you said about the game.
+  hear(said) { return hear(this, said); }
+
   // What Glint can tell about the game in a conversation.
   tell() {
     const { over, side } = this;
     if (this.match) return this.match.tell();
     if (this.puzzle) return { puzzle: 'The person is solving a chess puzzle. Don’t give the answer away. Tapping your face gives a hint.', solved: Boolean(this.puzzle.done) };
     return {
-      level: this.name, person_plays: side > 0 ? 'white' : 'black', moves_so_far: this.played.join(' ') || 'none',
+      level: this.name, person_plays: side > 0 ? 'white' : 'black', moves_so_far: this.played.join(' ') || 'none', board: standing(this.game),
       ...over ? { result: over !== 'checkmate' ? `draw, ${draws[over].toLowerCase()}` : this.loser === side ? 'you won' : 'the person won' } : { turn: this.mine ? 'the person' : 'you' }
     };
   }

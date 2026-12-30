@@ -2429,7 +2429,7 @@ def by_voice(page, name, press, gemini):
         call.count += 1
         ident = f"view-{call.count}"
         gemini.send(toolCall=dict(functionCalls=[dict(id=ident, name=tool, args=args)]))
-        for _ in range(100):
+        for _ in range(170):
             found = [answer for answer in gemini.answers if answer["id"] == ident]
             if found:
                 assert list(found[0]) == ["id", "name", "response"], found
@@ -2539,6 +2539,24 @@ def by_voice(page, name, press, gemini):
     at(3, 1, "notes")
     assert call("open_view", view="notes")["notes"][0] == "Wifi-ruteren står i boden"
     assert call("change_note", action="delete", text="boden") == dict(deleted="Wifi-ruteren står i boden")
+    # Chess by voice: your move, Glint's answer, and what goes wrong.
+    call("play_chess", action="new_game", level="Beginner", person_plays="white", sure=True)
+    at(9)
+    square = lambda where: page.locator(f"#chess .squares [aria-label^={where}]")
+    said = call("play_chess", action="move", to="e4")
+    assert said["their_move"] == "pawn from e2 to e4" and " to " in said["your_move"], said
+    expect(square("e4")).to_have_attribute("aria-label", "e4, white pawn")
+    answered = re.search(r"^(\w+) from \w\d to (\w\d)", said["your_move"])
+    expect(square(answered[2])).to_have_attribute("aria-label", f"{answered[2]}, black {answered[1]}")
+    page.wait_for_timeout(700)
+    page.screenshot(path=f"screens/{name}-chess-voice.png")
+    wrong = call("play_chess", action="move", piece="rook", to="a5")
+    assert "not allowed" in wrong["problem"] and wrong["their_rook_can_go"] == "nowhere", wrong
+    assert "going on" in call("play_chess", action="new_game")["problem"]
+    assert " to " in call("play_chess", action="hint")["hint"]
+    assert call("play_chess", action="take_back")["turn"] == "the person"
+    expect(square("e2")).to_have_attribute("aria-label", "e2, white pawn")
+    assert "king e1" in call("open_view", view="chess")["board"]["white"]
     assert call("open_view", view="music") == dict(note="The music is controlled by touch only.")
     at(4)
     # A feeling beside a question is answered together with it, or Gemini may wait for it in silence.
