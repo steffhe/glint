@@ -73,10 +73,40 @@ function answer({ game, last }) {
   return { your_move: move };
 }
 
+// Looks at the board as it was some moves ago.
+function earlier(game, back, look) {
+  const undone = [];
+  for (let i = 0; i < back; i++) {
+    undone.unshift(game.past.at(-8));
+    game.back();
+  }
+  const seen = look(game);
+  for (const m of undone) game.play(m);
+  return seen;
+}
+
+// Whether what was said is the move that was made so many moves ago.
+const meant = (game, back, said) => game.past.length >= 8 * back && earlier(game, back - 1, () => game.past.at(-8)) === earlier(game, back, () => find(game, said).m);
+
+// What came of a move.
+const outcome = (game, move, ready = true) => ({ played: true, their_move: move, ...ready ? answer(game) : { note: slow }, ...game.over && { result: game.tell().result } });
+
 const slow = 'You are still thinking about your own move. Say so. It will be on the board soon, and open_view with chess tells what it was.';
 const against = 'This is a game against a person on Lichess, where moves are made by touch only. You may not help with it.';
 
-export async function hear(game, { action, level, person_plays: colour, sure, ...said }) {
+// Gemini may send a move twice, for instance when a sound cuts it off before it got the answer. So they are taken one at a
+// time, and each knows whether it came right on the heels of another.
+export async function hear(game, said) {
+  const { hearing } = game, close = Boolean(hearing) && (!hearing.at || performance.now() - hearing.at < 2500), mine = game.hearing = {};
+  mine.done = (async () => {
+    await hearing?.done.catch(() => {});
+    return await act(game, said, close);
+  })();
+  try { return await mine.done; }
+  finally { mine.at = performance.now(); }
+}
+
+async function act(game, { action, level, person_plays: colour, sure, ...said }, close) {
   if (game.match) return { problem: against };
   for (const dialog of [game.newDialog, game.puzzleDialog, game.crownDialog]) if (dialog.open) dialog.close();
   if (action === 'new_game') {
@@ -95,6 +125,16 @@ export async function hear(game, { action, level, person_plays: colour, sure, ..
   }
   if (action !== 'move' && action !== 'hint') return { problem: 'There is no such action.' };
   if (!await settled(game, 5000)) return { problem: 'It is your own turn, and you are still thinking. Ask them to say it again in a moment.' };
+  if (action === 'move') {
+    // Your last move is the one before Glint's answer, or the last of all if that ended it.
+    const now = find(game.game, said), back = game.game.turn === game.side ? 2 : 1;
+    if ((close || !now.m && !now.choices) && meant(game.game, back, said)) {
+      const move = earlier(game.game, back, () => describe(game.game, find(game.game, said).m));
+      return { ...outcome(game, move), note: 'You already played this move for them, and it was fine. Say your own move, unless you have said it already.' };
+    }
+    if (!now.m && !now.choices && back === 2 && meant(game.game, 1, said))
+      return { ...answer(game), note: 'This is your own last move, and it is already on the board. It is the person’s turn. Don’t say that anything was wrong.' };
+  }
   if (game.over || game.puzzle?.done || game.puzzle?.error) return { problem: game.puzzle ? 'This puzzle is over. Tapping your face brings the next one.' : 'The game is over. Ask whether they want a new one.' };
   if (action === 'hint') {
     if (game.puzzle) game.nudge();
@@ -108,9 +148,5 @@ export async function hear(game, { action, level, person_plays: colour, sure, ..
   game.go(m);
   const right = puzzle?.step > step, ready = await settled(game);
   if (puzzle) return { their_move: move, right, ...right && (puzzle.done ? { solved: true } : answer(game)) };
-  if (game.over) {
-    const { result } = game.tell();
-    return { their_move: move, ...answer(game), result };
-  }
-  return { their_move: move, ...ready ? answer(game) : { note: slow } };
+  return outcome(game, move, ready);
 }

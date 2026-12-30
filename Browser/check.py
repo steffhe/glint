@@ -2546,6 +2546,9 @@ def by_voice(page, name, press, gemini):
     said = call("play_chess", action="move", to="e4")
     assert said["their_move"] == "pawn from e2 to e4" and " to " in said["your_move"], said
     expect(square("e4")).to_have_attribute("aria-label", "e4, white pawn")
+    # Gemini may send the same move once more. It was fine the first time, so it is fine now.
+    again = call("play_chess", action="move", to="e4")
+    assert again["played"] and "problem" not in again and again["your_move"] == said["your_move"], again
     answered = re.search(r"^(\w+) from \w\d to (\w\d)", said["your_move"])
     expect(square(answered[2])).to_have_attribute("aria-label", f"{answered[2]}, black {answered[1]}")
     page.wait_for_timeout(700)
