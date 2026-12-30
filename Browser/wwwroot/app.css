@@ -41,6 +41,9 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 #loading svg{height:40px;width:40px;animation:pulse 1s ease-in-out infinite alternate}
 @keyframes pulse{to{transform:scale(.7) rotate(35deg);opacity:.5}}
 @media(prefers-reduced-motion:reduce){#loading svg{animation:none}}
+/* How far a page has slid. Only what moves with it hears about it, not everything inside, or a swipe restyles thousands of elements a second. */
+@property --x{syntax:"<number>";inherits:false;initial-value:0}
+@property --y{syntax:"<number>";inherits:false;initial-value:0}
 /* Widgets are about 80 by 50 --u, as large as fits. */
 #screen{container-type:size}
 /* Clip, not hidden: focusing a button mid-swipe must not scroll the pages. */
@@ -48,6 +51,8 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 .widget{--x:1;position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(2.5*var(--u));transform:translateX(calc(var(--x)*100%));touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;pointer-events:auto}
 .widget[inert]{pointer-events:none}
 /* Later parts trail behind, so a widget arrives in a wave. */
+.widget>:is(.panel,.shelf),.shelf>.panel,.panel>*{--x:inherit}
+.panel>*{--y:inherit}
 .widget>:not(.panel),.panel>*{translate:calc(var(--x)*var(--trail,0)*var(--u)) calc(var(--y,0)*var(--trail,0)*var(--u))}
 :is(.widget,.panel)>:nth-child(2){--trail:14}
 :is(.widget,.panel)>:nth-child(n+3){--trail:28}
@@ -656,6 +661,8 @@ body:not(.still) .key:is([data-state=running],[data-state=working]) .face svg{an
 @keyframes wobble{50%{scale:.84 .74;rotate:14deg}}
 @keyframes drift{50%{translate:3%}}
 @keyframes fall{from{translate:0 -30%;scale:0}25%{scale:1}80%{scale:1}to{translate:0 170%;scale:0}}
+/* Weather and keys that nobody sees hold still. One small cloud keeps the whole page busy otherwise. */
+[inert] :is(.sun,.cloud,.rain>*,.snow>*,.wet .fill svg,.key .face svg){animation-play-state:paused!important}
 @media(prefers-reduced-motion:no-preference){.sun{animation:wobble 5s ease-in-out infinite}.cloud{animation:drift 6s ease-in-out infinite}:is(.rain,.snow)>*{transform-box:fill-box;transform-origin:center;animation:fall 1.3s ease-in infinite}.snow>*{animation-duration:2.6s;animation-timing-function:linear}:is(.rain,.snow)>:nth-child(2){animation-delay:-.5s}:is(.rain,.snow)>:nth-child(3){animation-delay:-.9s}
 @keyframes widen{from{scale:.5;border-radius:50%}60%{scale:1.02 .97;border-radius:6%}}.tube{animation:widen .5s cubic-bezier(.3,1.2,.5,1)}#visor{transition:transform .9s cubic-bezier(.3,1.4,.5,1)}.todos i{transition:background .2s}.month i{transition:scale .45s cubic-bezier(.3,2.4,.5,1),translate .45s cubic-bezier(.3,1.7,.5,1)}.month{transition:height .6s cubic-bezier(.3,1.5,.5,1)}.month>*{transition:translate .6s cubic-bezier(.3,1.5,.5,1) calc(var(--day,0)*6ms),scale .45s cubic-bezier(.3,1.7,.5,1)}}
 /* Every button is a soft drop: it flattens under your finger and wobbles back. */

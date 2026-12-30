@@ -94,6 +94,19 @@ export class Events {
     return { start: from, end: to, allDay, title: event.summary?.trim() || 'Busy' };
   }
 
+  // Every time of a repeating event until a date, and maybe one after it. Finding them begins at the first one, which can
+  // be years ago, so those that are found are kept and it goes on from there.
+  #days(repeat, to) {
+    const { event, days = repeat.days = [] } = repeat;
+    repeat.dates ??= event.iterator();
+    while (!repeat.over && !(days.at(-1)?.start >= to)) {
+      const date = days.length < 20000 && repeat.dates.next();
+      if (date) days.push(this.#entry(event, date));
+      else repeat.over = true;
+    }
+    return days;
+  }
+
   add({ title, start, end, allDay }) { this.added.push({ title, start, end, allDay, until: Date.now() + 43200000 }); }
 
   // Everything that touches the time between two dates, in order.
@@ -104,13 +117,12 @@ export class Events {
         if (entry.start < to && (entry.end > from || entry.start >= from)) found.push({ ...entry, calendar: name });
       };
       single.forEach(add);
-      for (const { event, moved } of repeating) {
-        const dates = event.iterator();
-        for (let count = 0, date; count < 20000 && (date = dates.next()); count++) {
-          const start = date.toJSDate();
-          if (start >= to) break;
-          if (!moved?.has(start.getTime())) add(this.#entry(event, date));
-        }
+      for (const repeat of repeating) {
+        const { moved } = repeat;
+        const days = this.#days(repeat, to);
+        // From the last one back. Once one is over, so are those before it.
+        for (let i = days.length - 1; i >= 0 && (days[i].end > from || days[i].start >= from); i--)
+          if (!moved?.has(days[i].start.getTime())) add(days[i]);
       }
     }
     for (const { until, ...entry } of this.added) {
